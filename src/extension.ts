@@ -17,7 +17,7 @@ let syncInProgress: Promise<void> | undefined;
 const projectModels = new Map<string, GradleProjectModel[]>();
 
 export function activate(context: vscode.ExtensionContext): void {
-  outputChannel = vscode.window.createOutputChannel("Gradle DSL");
+  outputChannel = vscode.window.createOutputChannel("Gradle DSL Assistant");
   context.subscriptions.push(outputChannel);
 
   const completionProvider = vscode.languages.registerCompletionItemProvider(
@@ -88,7 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   const refreshCommand = vscode.commands.registerCommand(
-    "gradleGroovy.refreshModel",
+    "gradleDslAssistant.refreshModel",
     async () =>
       refreshGradleModel(
         vscode.window.activeTextEditor?.document.uri,
@@ -98,8 +98,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const configurationListener = vscode.workspace.onDidChangeConfiguration(
     (event) => {
       if (
-        event.affectsConfiguration("gradleGroovy.autoSync") ||
-        event.affectsConfiguration("gradleGroovy.syncTimeout")
+        event.affectsConfiguration("gradleDslAssistant.autoSync") ||
+        event.affectsConfiguration("gradleDslAssistant.syncTimeout")
       ) {
         if (isAutoSyncEnabled()) {
           scheduleGradleRefresh();
@@ -146,7 +146,7 @@ async function getMavenSuggestions(
   token: vscode.CancellationToken,
 ) {
   const configuration = vscode.workspace.getConfiguration(
-    "gradleGroovy",
+    "gradleDslAssistant",
     documentUri,
   );
   if (!configuration.get("mavenSearch", true)) {
@@ -246,7 +246,7 @@ async function refreshGradleModel(
   }
 
   const timeoutMs = vscode.workspace
-    .getConfiguration("gradleGroovy", workspaceFolder.uri)
+    .getConfiguration("gradleDslAssistant", workspaceFolder.uri)
     .get<number>("syncTimeout", 120000);
   const task = vscode.window.withProgress(
     {
@@ -321,7 +321,7 @@ function normalizePath(filePath: string): string {
 
 function isAutoSyncEnabled(): boolean {
   return vscode.workspace
-    .getConfiguration("gradleGroovy")
+    .getConfiguration("gradleDslAssistant")
     .get("autoSync", true);
 }
 

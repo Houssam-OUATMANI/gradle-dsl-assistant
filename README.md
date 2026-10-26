@@ -1,13 +1,15 @@
-# Gradle DSL Support
+# Gradle DSL Assistant
 
-This extension adds Gradle-specific completion to Gradle Groovy DSL build
-scripts. It does not register the Groovy language, start a Groovy language
-server, or replace an existing Groovy extension.
+This extension adds Gradle-specific completions to Groovy and Kotlin Gradle
+build scripts (`build.gradle` and `build.gradle.kts`). It does not register a
+language, start a language server, or replace existing Groovy or Kotlin
+language extensions.
 
 ## Gradle DSL features
 
-- Completion for dependency configurations and task APIs, including
-  `tasks.register`, `tasks.named`, task names, and common task actions.
+- Completion for dependency configurations and task APIs in both DSLs,
+  including `tasks.register`, `tasks.named`, task names, and common task
+  actions.
 - Project-specific task names, dependency configurations and declared
   dependencies from the evaluated Gradle project model.
 - Maven Central artifact search while entering a dependency coordinate, for
@@ -19,20 +21,20 @@ Maven Central search uses its public HTTPS search API; it is free and requires
 no API key. An internet connection is required. Results show the latest version
 as information, but insert `group:artifact` without a version so Gradle version
 catalogs, platforms and BOMs can continue to manage versions. Disable
-`gradleGroovy.mavenSearch` to turn off remote searches.
+`gradleDslAssistant.mavenSearch` to turn off remote searches.
 
 ## Requirements and safety
 
-Use an existing Groovy extension for Groovy syntax highlighting, diagnostics,
-hover and navigation. This extension only contributes Gradle DSL completion
-for `.gradle` files.
+Use existing Groovy and Kotlin language extensions for syntax highlighting,
+diagnostics, hover and navigation. This extension contributes Gradle DSL
+completion for `.gradle` and `.gradle.kts` files.
 
 The project model is refreshed using `help` through the Gradle Wrapper when
 available, otherwise through Gradle on `PATH`. Gradle evaluates build scripts
 while doing this, so model discovery runs only in trusted workspaces. Disable
-`gradleGroovy.autoSync` to opt out, or run **Gradle Groovy: Refresh Gradle DSL
-Model** manually. The **Gradle DSL** output channel reports model and Maven
-search errors.
+`gradleDslAssistant.autoSync` to opt out, or run **Gradle DSL Assistant:
+Refresh Gradle Project Model** manually. The **Gradle DSL Assistant** output
+channel reports model and Maven search errors.
 
 ## Development
 

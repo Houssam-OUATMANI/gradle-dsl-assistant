@@ -1,9 +1,9 @@
 {
-  "name": "gradle-groovy-integration",
-  "displayName": "Gradle DSL Support",
-  "description": "Gradle DSL completion and Maven Central dependency search for Groovy build scripts",
-  "version": "0.2.0",
-  "publisher": "gradle-groovy-integration",
+  "name": "gradle-dsl-assistant",
+  "displayName": "Gradle DSL Assistant",
+  "description": "Gradle build-script completion and Maven Central search for Groovy and Kotlin DSL",
+  "version": "0.3.0",
+  "publisher": "gradle-dsl-assistant",
   "license": "MIT",
   "engines": {
     "vscode": "^1.90.0"
@@ -17,40 +17,40 @@
     "onLanguage:gradle",
     "onLanguage:kotlin",
     "onLanguage:kotlin-script",
-    "onCommand:gradleGroovy.refreshModel"
+    "onCommand:gradleDslAssistant.refreshModel"
   ],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
       {
-        "command": "gradleGroovy.refreshModel",
-        "title": "Refresh Gradle DSL Model",
-        "category": "Gradle DSL"
+        "command": "gradleDslAssistant.refreshModel",
+        "title": "Refresh Gradle Project Model",
+        "category": "Gradle DSL Assistant"
       }
     ],
     "configuration": {
-      "title": "Gradle DSL Support",
+      "title": "Gradle DSL Assistant",
       "properties": {
-        "gradleGroovy.autoSync": {
+        "gradleDslAssistant.autoSync": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "markdownDescription": "Automatically refresh Gradle tasks, configurations and dependencies when opening a workspace and after Gradle build files change. This runs Gradle project configuration and requires a trusted workspace."
         },
-        "gradleGroovy.syncTimeout": {
+        "gradleDslAssistant.syncTimeout": {
           "type": "integer",
           "default": 120000,
           "minimum": 10000,
           "scope": "resource",
           "markdownDescription": "Maximum time in milliseconds allowed for Gradle model discovery."
         },
-        "gradleGroovy.mavenSearch": {
+        "gradleDslAssistant.mavenSearch": {
           "type": "boolean",
           "default": true,
           "scope": "resource",
           "markdownDescription": "Search Maven Central for dependency coordinates while editing Gradle dependencies. Uses the public API and requires an internet connection."
         },
-        "gradleGroovy.mavenSearchLimit": {
+        "gradleDslAssistant.mavenSearchLimit": {
           "type": "integer",
           "default": 30,
           "minimum": 5,

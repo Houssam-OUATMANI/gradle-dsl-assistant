@@ -26,7 +26,9 @@ test("does not claim the Groovy language or contribute a Groovy server", () => {
   );
   assert.equal(manifest.dependencies?.["vscode-languageclient"], undefined);
   assert.ok(
-    manifest.contributes.configuration.properties["gradleGroovy.mavenSearch"],
+    manifest.contributes.configuration.properties[
+      "gradleDslAssistant.mavenSearch"
+    ],
   );
 });
 

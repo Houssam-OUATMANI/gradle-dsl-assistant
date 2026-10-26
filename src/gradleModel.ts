@@ -30,7 +30,7 @@ const GRADLE_INIT_SCRIPT = `gradle.projectsEvaluated {
         ])
     }
 
-    def output = new File(System.getProperty('gradleGroovy.modelOutput'))
+    def output = new File(System.getProperty('gradleDslAssistant.modelOutput'))
     output.parentFile.mkdirs()
     output.setText(new groovy.json.JsonBuilder([
         warnings: warnings,
@@ -138,7 +138,7 @@ export async function discoverGradleProjectModel(
   const useWrapper =
     (await pathExists(wrapperJar)) && (await pathExists(wrapperScript));
   const tempDirectory = await fsPromises.mkdtemp(
-    path.join(os.tmpdir(), "gradle-dsl-"),
+    path.join(os.tmpdir(), "gradle-dsl-assistant-"),
   );
   const initScriptPath = path.join(tempDirectory, "gradle-model.init.gradle");
   const outputPath = path.join(tempDirectory, "gradle-model.json");
@@ -154,7 +154,7 @@ export async function discoverGradleProjectModel(
           "--console=plain",
           "--init-script",
           initScriptPath,
-          `-DgradleGroovy.modelOutput=${outputPath}`,
+          `-DgradleDslAssistant.modelOutput=${outputPath}`,
           "help",
         ]
       : [
@@ -162,7 +162,7 @@ export async function discoverGradleProjectModel(
           "--console=plain",
           "--init-script",
           initScriptPath,
-          `-DgradleGroovy.modelOutput=${outputPath}`,
+          `-DgradleDslAssistant.modelOutput=${outputPath}`,
           "help",
         ];
     const command = useWrapper ? "java" : findSystemGradle();
