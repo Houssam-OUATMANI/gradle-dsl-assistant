@@ -112,13 +112,20 @@ test("validates the Gradle DSL project model response", () => {
 });
 
 test("searches dependencies only for coordinates in a dependencies block", () => {
-  assert.deepEqual(
+  assert.equal(
     parseDependencyQuery(
       "dependencies {\n    implementation 'org.springframework.boot",
     ),
+    undefined,
+  );
+  assert.deepEqual(
+    parseDependencyQuery(
+      "dependencies {\n    implementation 'org.springframework.boot:spring",
+    ),
     {
       groupPrefix: "org.springframework.boot",
-      coordinatePrefix: "org.springframework.boot",
+      artifactPrefix: "spring",
+      coordinatePrefix: "org.springframework.boot:spring",
     },
   );
   assert.deepEqual(

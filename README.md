@@ -16,6 +16,10 @@ language extensions.
   example `implementation 'org.springframework.boot:spring-boot'`.
 - Common Maven group IDs are suggested for short prefixes such as `org.`; after
   choosing a group, type `:` and an artifact prefix to narrow the search.
+- Maven Central search starts automatically after a short pause once at least
+  two artifact-prefix characters have been entered; no Ctrl+Space is needed.
+  Group-only prefixes use local suggestions and do not make broad network
+  requests.
 
 Maven Central search uses its public HTTPS search API; it is free and requires
 no API key. An internet connection is required. Results show the latest version

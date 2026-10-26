@@ -37,7 +37,7 @@ export function parseDependencyQuery(
   }
   const colonIndex = coordinate.indexOf(":");
   if (colonIndex < 0) {
-    return { groupPrefix: coordinate, coordinatePrefix: coordinate };
+    return undefined;
   }
   const groupPrefix = coordinate.slice(0, colonIndex);
   const artifactPrefix = coordinate.slice(colonIndex + 1).split(":")[0];

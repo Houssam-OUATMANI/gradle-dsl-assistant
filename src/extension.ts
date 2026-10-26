@@ -16,6 +16,8 @@ let outputChannel: vscode.OutputChannel | undefined;
 let syncTimer: NodeJS.Timeout | undefined;
 let syncInProgress: Promise<void> | undefined;
 const projectModels = new Map<string, GradleProjectModel[]>();
+const mavenSuggestionTimers = new Map<string, NodeJS.Timeout>();
+const MAVEN_SUGGESTION_DEBOUNCE_MS = 250;
 
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel("Gradle DSL Assistant");
@@ -119,6 +121,61 @@ export function activate(context: vscode.ExtensionContext): void {
   const trustListener = vscode.workspace.onDidGrantWorkspaceTrust(() =>
     scheduleGradleRefresh(),
   );
+  const mavenSuggestionListener = vscode.workspace.onDidChangeTextDocument(
+    ({ document, contentChanges }) => {
+      if (
+        contentChanges.length !== 1 ||
+        contentChanges[0].text.length !== 1 ||
+        contentChanges[0].rangeLength !== 0 ||
+        !isGradleBuildScript(document.uri.fsPath)
+      ) {
+        return;
+      }
+
+      const editor = vscode.window.activeTextEditor;
+      if (!editor || editor.document.uri.toString() !== document.uri.toString()) {
+        return;
+      }
+      const key = document.uri.toString();
+      const previousTimer = mavenSuggestionTimers.get(key);
+      if (previousTimer) {
+        clearTimeout(previousTimer);
+        mavenSuggestionTimers.delete(key);
+      }
+
+      const position = editor.selection.active;
+      const textBeforeCursor = document.getText(
+        new vscode.Range(new vscode.Position(0, 0), position),
+      );
+      if (
+        !vscode.workspace
+          .getConfiguration("gradleDslAssistant", document.uri)
+          .get("mavenSearch", true) ||
+        !parseDependencyQuery(textBeforeCursor)
+      ) {
+        return;
+      }
+
+      const timer = setTimeout(() => {
+        mavenSuggestionTimers.delete(key);
+        const activeEditor = vscode.window.activeTextEditor;
+        if (
+          activeEditor?.document.uri.toString() === key &&
+          parseDependencyQuery(
+            activeEditor.document.getText(
+              new vscode.Range(
+                new vscode.Position(0, 0),
+                activeEditor.selection.active,
+              ),
+            ),
+          )
+        ) {
+          void vscode.commands.executeCommand("editor.action.triggerSuggest");
+        }
+      }, MAVEN_SUGGESTION_DEBOUNCE_MS);
+      mavenSuggestionTimers.set(key, timer);
+    },
+  );
 
   context.subscriptions.push(
     completionProvider,
@@ -127,6 +184,7 @@ export function activate(context: vscode.ExtensionContext): void {
     buildFileWatcher,
     ...fileListeners,
     trustListener,
+    mavenSuggestionListener,
   );
 
   if (isAutoSyncEnabled()) {
@@ -138,6 +196,10 @@ export async function deactivate(): Promise<void> {
   if (syncTimer) {
     clearTimeout(syncTimer);
   }
+  for (const timer of mavenSuggestionTimers.values()) {
+    clearTimeout(timer);
+  }
+  mavenSuggestionTimers.clear();
   await syncInProgress;
 }
 

@@ -2,7 +2,7 @@
   "name": "gradle-dsl-assistant",
   "displayName": "Gradle DSL Assistant",
   "description": "Gradle build-script completion and Maven Central search for Groovy and Kotlin DSL",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "gradle-dsl-assistant",
   "license": "MIT",
   "engines": {
