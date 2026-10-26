@@ -1,0 +1,342 @@
+import * as path from "node:path";
+import * as vscode from "vscode";
+import {
+  GradleProjectModel,
+  discoverGradleProjectModel,
+  findGradleProjectRoot,
+} from "./gradleModel";
+import { getGradleCompletions } from "./gradleCompletions";
+import { parseDependencyQuery, searchMavenCentral } from "./mavenCentral";
+
+let outputChannel: vscode.OutputChannel | undefined;
+let syncTimer: NodeJS.Timeout | undefined;
+let syncInProgress: Promise<void> | undefined;
+const projectModels = new Map<string, GradleProjectModel[]>();
+
+export function activate(context: vscode.ExtensionContext): void {
+  outputChannel = vscode.window.createOutputChannel("Gradle DSL");
+  context.subscriptions.push(outputChannel);
+
+  const completionProvider = vscode.languages.registerCompletionItemProvider(
+    [
+      { scheme: "file", language: "groovy" },
+      { scheme: "file", language: "gradle" },
+    ],
+    {
+      async provideCompletionItems(document, position, token) {
+        if (path.extname(document.uri.fsPath).toLowerCase() !== ".gradle") {
+          return [];
+        }
+
+        const textBeforeCursor = document.getText(
+          new vscode.Range(new vscode.Position(0, 0), position),
+        );
+        const projectRoot = getProjectRoot(document.uri);
+        const project = projectRoot
+          ? getProjectModel(projectRoot, path.dirname(document.uri.fsPath))
+          : undefined;
+        const mavenArtifacts = await getMavenSuggestions(
+          textBeforeCursor,
+          document.uri,
+          token,
+        );
+        if (token.isCancellationRequested) {
+          return [];
+        }
+
+        const dependencyQuery = parseDependencyQuery(textBeforeCursor);
+        const currentLine = textBeforeCursor.slice(
+          textBeforeCursor.lastIndexOf("\n") + 1,
+        );
+        const wordPrefix = currentLine.match(/[\w.-]+$/)?.[0] ?? "";
+        const coordinateStart = dependencyQuery
+          ? currentLine.lastIndexOf(dependencyQuery.coordinatePrefix)
+          : -1;
+        const startCharacter =
+          coordinateStart >= 0
+            ? coordinateStart
+            : Math.max(0, position.character - wordPrefix.length);
+        const range = new vscode.Range(
+          position.line,
+          startCharacter,
+          position.line,
+          position.character,
+        );
+
+        return getGradleCompletions(
+          textBeforeCursor,
+          project,
+          mavenArtifacts,
+        ).map((completion) => {
+          const item = new vscode.CompletionItem(
+            completion.label,
+            completionKind(completion.kind),
+          );
+          item.detail = completion.detail;
+          item.insertText = completion.insertText;
+          item.range = range;
+          item.sortText = completion.sortText;
+          return item;
+        });
+      },
+    },
+    ".",
+    ":",
+    "'",
+    '"',
+  );
+
+  const refreshCommand = vscode.commands.registerCommand(
+    "gradleGroovy.refreshModel",
+    async () =>
+      refreshGradleModel(
+        vscode.window.activeTextEditor?.document.uri,
+        true,
+      ),
+  );
+  const configurationListener = vscode.workspace.onDidChangeConfiguration(
+    (event) => {
+      if (
+        event.affectsConfiguration("gradleGroovy.autoSync") ||
+        event.affectsConfiguration("gradleGroovy.syncTimeout")
+      ) {
+        if (isAutoSyncEnabled()) {
+          scheduleGradleRefresh();
+        }
+      }
+    },
+  );
+  const buildFileWatcher = vscode.workspace.createFileSystemWatcher(
+    "**/{build.gradle,settings.gradle,gradle.properties,gradle-wrapper.properties}",
+  );
+  const fileListeners = [
+    buildFileWatcher.onDidChange((uri) => scheduleGradleRefresh(uri)),
+    buildFileWatcher.onDidCreate((uri) => scheduleGradleRefresh(uri)),
+    buildFileWatcher.onDidDelete((uri) => scheduleGradleRefresh(uri)),
+  ];
+  const trustListener = vscode.workspace.onDidGrantWorkspaceTrust(() =>
+    scheduleGradleRefresh(),
+  );
+
+  context.subscriptions.push(
+    completionProvider,
+    refreshCommand,
+    configurationListener,
+    buildFileWatcher,
+    ...fileListeners,
+    trustListener,
+  );
+
+  if (isAutoSyncEnabled()) {
+    scheduleGradleRefresh();
+  }
+}
+
+export async function deactivate(): Promise<void> {
+  if (syncTimer) {
+    clearTimeout(syncTimer);
+  }
+  await syncInProgress;
+}
+
+async function getMavenSuggestions(
+  textBeforeCursor: string,
+  documentUri: vscode.Uri,
+  token: vscode.CancellationToken,
+) {
+  const configuration = vscode.workspace.getConfiguration(
+    "gradleGroovy",
+    documentUri,
+  );
+  if (!configuration.get("mavenSearch", true)) {
+    return [];
+  }
+
+  const query = parseDependencyQuery(textBeforeCursor);
+  if (!query) {
+    return [];
+  }
+  const cancellation = new AbortController();
+  const listener = token.onCancellationRequested(() => cancellation.abort());
+  try {
+    const artifacts = await searchMavenCentral(
+      query,
+      configuration.get("mavenSearchLimit", 30),
+      cancellation.signal,
+    );
+    if (!token.isCancellationRequested) {
+      outputChannel?.appendLine(
+        `Maven Central: ${artifacts.length} results for ${query.groupPrefix}${query.artifactPrefix ? `:${query.artifactPrefix}` : ""}`,
+      );
+      return artifacts;
+    }
+  } catch (error) {
+    if (!token.isCancellationRequested) {
+      outputChannel?.appendLine(
+        `Maven Central search failed: ${
+          error instanceof Error ? error.message : "Unknown error"
+        }`,
+      );
+    }
+  } finally {
+    listener.dispose();
+  }
+  return [];
+}
+
+function scheduleGradleRefresh(sourceUri?: vscode.Uri): void {
+  if (!vscode.workspace.isTrusted || !isAutoSyncEnabled()) {
+    return;
+  }
+  if (syncTimer) {
+    clearTimeout(syncTimer);
+  }
+  syncTimer = setTimeout(() => {
+    syncTimer = undefined;
+    void refreshGradleModel(sourceUri);
+  }, 1000);
+}
+
+async function refreshGradleModel(
+  sourceUri?: vscode.Uri,
+  notifyUser = false,
+): Promise<void> {
+  if (syncInProgress) {
+    await syncInProgress;
+    return;
+  }
+  if (!vscode.workspace.isTrusted) {
+    const trustAction = "Manage Workspace Trust";
+    const selected = await vscode.window.showWarningMessage(
+      "Gradle DSL completion runs Gradle project configuration code. Trust this workspace before continuing.",
+      trustAction,
+    );
+    if (selected === trustAction) {
+      await vscode.commands.executeCommand("workbench.trust.manage");
+    }
+    return;
+  }
+
+  const workspaceFolder =
+    (sourceUri && vscode.workspace.getWorkspaceFolder(sourceUri)) ??
+    vscode.workspace.workspaceFolders?.[0];
+  if (!workspaceFolder) {
+    if (notifyUser) {
+      vscode.window.showInformationMessage(
+        "Open a Gradle workspace before refreshing the Gradle DSL model.",
+      );
+    }
+    return;
+  }
+  const sourcePath = sourceUri
+    ? path.dirname(sourceUri.fsPath)
+    : workspaceFolder.uri.fsPath;
+  const projectRoot = findGradleProjectRoot(
+    sourcePath,
+    workspaceFolder.uri.fsPath,
+  );
+  if (!projectRoot) {
+    if (notifyUser) {
+      vscode.window.showInformationMessage(
+        "No Gradle project was found in this workspace folder.",
+      );
+    }
+    return;
+  }
+
+  const timeoutMs = vscode.workspace
+    .getConfiguration("gradleGroovy", workspaceFolder.uri)
+    .get<number>("syncTimeout", 120000);
+  const task = vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: "Refreshing Gradle DSL model",
+      cancellable: false,
+    },
+    async () => {
+      try {
+        const result = await discoverGradleProjectModel(
+          projectRoot,
+          timeoutMs,
+        );
+        projectModels.set(normalizePath(projectRoot), result.projects);
+        for (const warning of result.warnings) {
+          outputChannel?.appendLine(`Gradle warning: ${warning}`);
+        }
+        outputChannel?.appendLine(
+          `Gradle DSL model loaded: ${result.projects.length} projects at ${projectRoot}`,
+        );
+        if (notifyUser) {
+          vscode.window.showInformationMessage(
+            `Gradle DSL model refreshed for ${result.projects.length} project(s).`,
+          );
+        }
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : "Unknown Gradle error";
+        outputChannel?.appendLine(message);
+        if (notifyUser) {
+          vscode.window.showErrorMessage(
+            "Could not refresh the Gradle DSL model. See the Gradle DSL output for details.",
+          );
+        }
+      }
+    },
+  );
+  syncInProgress = Promise.resolve(task).finally(() => {
+    syncInProgress = undefined;
+  });
+  await syncInProgress;
+}
+
+function getProjectRoot(documentUri: vscode.Uri): string | undefined {
+  const directory = path.dirname(documentUri.fsPath);
+  return findGradleProjectRoot(
+    directory,
+    vscode.workspace.getWorkspaceFolder(documentUri)?.uri.fsPath ?? directory,
+  );
+}
+
+function getProjectModel(
+  projectRoot: string,
+  documentDirectory: string,
+): GradleProjectModel | undefined {
+  const projects = projectModels.get(normalizePath(projectRoot));
+  if (!projects) {
+    return undefined;
+  }
+  const relativePath = path.relative(projectRoot, documentDirectory);
+  const projectPath =
+    relativePath === ""
+      ? ":"
+      : `:${relativePath.split(path.sep).filter(Boolean).join(":")}`;
+  return projects.find((project) => project.path === projectPath);
+}
+
+function normalizePath(filePath: string): string {
+  const normalized = path.resolve(filePath);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function isAutoSyncEnabled(): boolean {
+  return vscode.workspace
+    .getConfiguration("gradleGroovy")
+    .get("autoSync", true);
+}
+
+function completionKind(
+  kind: "class" | "method" | "property" | "value" | "module",
+): vscode.CompletionItemKind {
+  switch (kind) {
+    case "class":
+      return vscode.CompletionItemKind.Class;
+    case "method":
+      return vscode.CompletionItemKind.Method;
+    case "property":
+      return vscode.CompletionItemKind.Property;
+    case "value":
+      return vscode.CompletionItemKind.Value;
+    case "module":
+      return vscode.CompletionItemKind.Module;
+  }
+}

@@ -1,0 +1,267 @@
+import * as fs from "node:fs";
+import * as fsPromises from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { spawn } from "node:child_process";
+
+const GRADLE_INIT_SCRIPT = `gradle.projectsEvaluated {
+    def warnings = []
+    def projects = []
+
+    gradle.rootProject.allprojects.each { project ->
+        def dependencies = new LinkedHashSet<String>()
+        project.configurations.each { configuration ->
+            configuration.dependencies.each { dependency ->
+                if (dependency.group && dependency.name) {
+                    def coordinate = "\${dependency.group}:\${dependency.name}"
+                    if (dependency.version) {
+                        coordinate += ":\${dependency.version}"
+                    }
+                    dependencies.add(coordinate)
+                }
+            }
+        }
+        projects.add([
+            path: project.path,
+            name: project.name,
+            tasks: project.tasks.names.sort(),
+            configurations: project.configurations.names.sort(),
+            dependencies: dependencies.sort()
+        ])
+    }
+
+    def output = new File(System.getProperty('gradleGroovy.modelOutput'))
+    output.parentFile.mkdirs()
+    output.setText(new groovy.json.JsonBuilder([
+        warnings: warnings,
+        projects: projects
+    ]).toString(), 'UTF-8')
+}
+`;
+
+export interface GradleProjectModel {
+  path: string;
+  name: string;
+  tasks: string[];
+  configurations: string[];
+  dependencies: string[];
+}
+
+export interface GradleProjectModelResult {
+  warnings: string[];
+  projects: GradleProjectModel[];
+}
+
+export function findGradleProjectRoot(
+  startPath: string,
+  workspacePath: string,
+): string | undefined {
+  const workspaceRoot = path.resolve(workspacePath);
+  let current = path.resolve(startPath);
+  let nearestBuildFileRoot: string | undefined;
+
+  while (isWithin(workspaceRoot, current)) {
+    if (["settings.gradle", "settings.gradle.kts"].some((fileName) =>
+      fileExists(path.join(current, fileName)),
+    )) {
+      return current;
+    }
+    if (
+      !nearestBuildFileRoot &&
+      ["build.gradle", "build.gradle.kts"].some((fileName) =>
+        fileExists(path.join(current, fileName)),
+      )
+    ) {
+      nearestBuildFileRoot = current;
+    }
+    if (current === workspaceRoot) {
+      break;
+    }
+    current = path.dirname(current);
+  }
+  return nearestBuildFileRoot;
+}
+
+export function parseGradleProjectModelResult(
+  content: string,
+): GradleProjectModelResult {
+  const parsed: unknown = JSON.parse(content);
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("warnings" in parsed) ||
+    !Array.isArray(parsed.warnings) ||
+    !parsed.warnings.every((warning) => typeof warning === "string") ||
+    !("projects" in parsed) ||
+    !Array.isArray(parsed.projects) ||
+    !parsed.projects.every(isGradleProjectModel)
+  ) {
+    throw new Error("Gradle returned an invalid project model.");
+  }
+  return {
+    warnings: parsed.warnings,
+    projects: parsed.projects,
+  };
+}
+
+function isGradleProjectModel(value: unknown): value is GradleProjectModel {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const project = value as Record<string, unknown>;
+  return (
+    typeof project.path === "string" &&
+    typeof project.name === "string" &&
+    isStringArray(project.tasks) &&
+    isStringArray(project.configurations) &&
+    isStringArray(project.dependencies)
+  );
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+export async function discoverGradleProjectModel(
+  projectRoot: string,
+  timeoutMs: number,
+): Promise<GradleProjectModelResult> {
+  const wrapperJar = path.join(
+    projectRoot,
+    "gradle",
+    "wrapper",
+    "gradle-wrapper.jar",
+  );
+  const wrapperName =
+    process.platform === "win32" ? "gradlew.bat" : "gradlew";
+  const wrapperScript = path.join(projectRoot, wrapperName);
+  const useWrapper =
+    (await pathExists(wrapperJar)) && (await pathExists(wrapperScript));
+  const tempDirectory = await fsPromises.mkdtemp(
+    path.join(os.tmpdir(), "gradle-dsl-"),
+  );
+  const initScriptPath = path.join(tempDirectory, "gradle-model.init.gradle");
+  const outputPath = path.join(tempDirectory, "gradle-model.json");
+
+  try {
+    await fsPromises.writeFile(initScriptPath, GRADLE_INIT_SCRIPT, "utf8");
+    const args = useWrapper
+      ? [
+          "-classpath",
+          wrapperJar,
+          "org.gradle.wrapper.GradleWrapperMain",
+          "--no-daemon",
+          "--console=plain",
+          "--init-script",
+          initScriptPath,
+          `-DgradleGroovy.modelOutput=${outputPath}`,
+          "help",
+        ]
+      : [
+          "--no-daemon",
+          "--console=plain",
+          "--init-script",
+          initScriptPath,
+          `-DgradleGroovy.modelOutput=${outputPath}`,
+          "help",
+        ];
+    const command = useWrapper ? "java" : findSystemGradle();
+    await runGradle(command, args, projectRoot, timeoutMs, false);
+    return parseGradleProjectModelResult(
+      await fsPromises.readFile(outputPath, "utf8"),
+    );
+  } finally {
+    await fsPromises.rm(tempDirectory, { recursive: true, force: true });
+  }
+}
+
+function findSystemGradle(): string {
+  if (process.platform !== "win32") {
+    return "gradle";
+  }
+  const directories = (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter((directory) => directory.length > 0);
+  for (const extension of [".exe", ".com", ".bat", ".cmd"]) {
+    for (const directory of directories) {
+      const candidate = path.join(directory, `gradle${extension}`);
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  return "gradle.bat";
+}
+
+function runGradle(
+  command: string,
+  args: string[],
+  cwd: string,
+  timeoutMs: number,
+  useShell: boolean,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const processHandle = spawn(command, args, {
+      cwd,
+      shell: useShell,
+      windowsHide: true,
+    });
+    let output = "";
+    let timedOut = false;
+    const timeout = setTimeout(() => {
+      timedOut = true;
+      processHandle.kill();
+    }, timeoutMs);
+
+    const appendOutput = (chunk: Buffer): void => {
+      output = `${output}${chunk.toString("utf8")}`.slice(-8000);
+    };
+    processHandle.stdout.on("data", appendOutput);
+    processHandle.stderr.on("data", appendOutput);
+    processHandle.on("error", (error) => {
+      clearTimeout(timeout);
+      reject(new Error(`Could not start Gradle: ${error.message}`));
+    });
+    processHandle.on("close", (code) => {
+      clearTimeout(timeout);
+      if (timedOut) {
+        reject(
+          new Error(
+            `Gradle model discovery timed out after ${timeoutMs} ms.`,
+          ),
+        );
+      } else if (code !== 0) {
+        reject(
+          new Error(
+            `Gradle model discovery failed (exit code ${code}).\n${output.trim()}`,
+          ),
+        );
+      } else {
+        resolve();
+      }
+    });
+  });
+}
+
+function isWithin(parentPath: string, candidatePath: string): boolean {
+  const relativePath = path.relative(parentPath, candidatePath);
+  return (
+    relativePath === "" ||
+    (!relativePath.startsWith(`..${path.sep}`) &&
+      relativePath !== ".." &&
+      !path.isAbsolute(relativePath))
+  );
+}
+
+function fileExists(filePath: string): boolean {
+  return fs.existsSync(filePath);
+}
+
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await fsPromises.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}

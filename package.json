@@ -1,0 +1,77 @@
+{
+  "name": "gradle-groovy-integration",
+  "displayName": "Gradle DSL Support",
+  "description": "Gradle DSL completion and Maven Central dependency search for Groovy build scripts",
+  "version": "0.2.0",
+  "publisher": "gradle-groovy-integration",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Build Tools"
+  ],
+  "activationEvents": [
+    "onLanguage:groovy",
+    "onLanguage:gradle",
+    "onCommand:gradleGroovy.refreshModel"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "gradleGroovy.refreshModel",
+        "title": "Refresh Gradle DSL Model",
+        "category": "Gradle DSL"
+      }
+    ],
+    "configuration": {
+      "title": "Gradle DSL Support",
+      "properties": {
+        "gradleGroovy.autoSync": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Automatically refresh Gradle tasks, configurations and dependencies when opening a workspace and after Gradle build files change. This runs Gradle project configuration and requires a trusted workspace."
+        },
+        "gradleGroovy.syncTimeout": {
+          "type": "integer",
+          "default": 120000,
+          "minimum": 10000,
+          "scope": "resource",
+          "markdownDescription": "Maximum time in milliseconds allowed for Gradle model discovery."
+        },
+        "gradleGroovy.mavenSearch": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Search Maven Central for dependency coordinates while editing Gradle dependencies. Uses the public API and requires an internet connection."
+        },
+        "gradleGroovy.mavenSearchLimit": {
+          "type": "integer",
+          "default": 30,
+          "minimum": 5,
+          "maximum": 100,
+          "scope": "resource",
+          "markdownDescription": "Maximum number of Maven Central dependency suggestions."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "check": "tsc --noEmit -p .",
+    "test": "npm run check && npm run compile && npm run test:gradle-model",
+    "test:gradle-model": "node --test scripts/gradle-dsl.test.js",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.10",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.9.1",
+    "typescript": "^5.5.3"
+  }
+}

@@ -1,0 +1,201 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const manifest = require("../package.json");
+const {
+  findGradleProjectRoot,
+  parseGradleProjectModelResult,
+} = require("../out/gradleModel.js");
+const { getGradleCompletions } = require("../out/gradleCompletions.js");
+const { parseDependencyQuery } = require("../out/mavenCentral.js");
+
+test("does not claim the Groovy language or contribute a Groovy server", () => {
+  assert.equal(manifest.contributes.languages, undefined);
+  assert.equal(
+    manifest.contributes.configuration.properties["groovy.java.home"],
+    undefined,
+  );
+  assert.equal(
+    manifest.contributes.configuration.properties["groovy.classpath"],
+    undefined,
+  );
+  assert.equal(manifest.dependencies?.["vscode-languageclient"], undefined);
+  assert.ok(
+    manifest.contributes.configuration.properties["gradleGroovy.mavenSearch"],
+  );
+});
+
+test("finds the settings root above a subproject build file", async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "gradle-root-"));
+  try {
+    const subproject = path.join(workspace, "modules", "app");
+    await fs.mkdir(subproject, { recursive: true });
+    await fs.writeFile(path.join(workspace, "settings.gradle"), "", "utf8");
+    await fs.writeFile(path.join(subproject, "build.gradle"), "", "utf8");
+
+    assert.equal(findGradleProjectRoot(subproject, workspace), workspace);
+  } finally {
+    await fs.rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("uses the nearest build file when there is no settings file", async () => {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), "gradle-root-"));
+  try {
+    const project = path.join(workspace, "module");
+    await fs.mkdir(project);
+    await fs.writeFile(path.join(project, "build.gradle"), "", "utf8");
+
+    assert.equal(findGradleProjectRoot(project, workspace), project);
+    assert.equal(
+      findGradleProjectRoot(path.dirname(workspace), workspace),
+      undefined,
+    );
+  } finally {
+    await fs.rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("validates the Gradle DSL project model response", () => {
+  assert.deepEqual(
+    parseGradleProjectModelResult(
+      JSON.stringify({
+        warnings: [],
+        projects: [
+          {
+            path: ":",
+            name: "sample",
+            tasks: ["build", "bootJar"],
+            configurations: ["implementation", "runtimeOnly"],
+            dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
+          },
+        ],
+      }),
+    ),
+    {
+      warnings: [],
+      projects: [
+        {
+          path: ":",
+          name: "sample",
+          tasks: ["build", "bootJar"],
+          configurations: ["implementation", "runtimeOnly"],
+          dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
+        },
+      ],
+    },
+  );
+  assert.throws(
+    () =>
+      parseGradleProjectModelResult(
+        '{"warnings":[],"projects":[{}]}',
+      ),
+    /invalid project model/,
+  );
+});
+
+test("searches dependencies only for coordinates in a dependencies block", () => {
+  assert.deepEqual(
+    parseDependencyQuery(
+      "dependencies {\n    implementation 'org.springframework.boot",
+    ),
+    {
+      groupPrefix: "org.springframework.boot",
+      coordinatePrefix: "org.springframework.boot",
+    },
+  );
+  assert.deepEqual(
+    parseDependencyQuery(
+      "dependencies {\n    implementation 'org.springframework.boot:spring-boot",
+    ),
+    {
+      groupPrefix: "org.springframework.boot",
+      artifactPrefix: "spring-boot",
+      coordinatePrefix: "org.springframework.boot:spring-boot",
+    },
+  );
+  assert.equal(
+    parseDependencyQuery("group = 'org.springframework.boot'"),
+    undefined,
+  );
+});
+
+test("suggests installed plugin IDs in the plugins block", () => {
+  const items = getGradleCompletions(
+    "plugins {\n    id 'org.springframework",
+  );
+  assert.ok(items.some((item) => item.label === "org.springframework.boot"));
+});
+
+test("suggests project configurations and declared dependencies", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: [],
+    configurations: ["implementation", "developmentOnly"],
+    dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
+  };
+  const configurations = getGradleCompletions(
+    "dependencies {\n    develop",
+    project,
+  );
+  const dependencies = getGradleCompletions(
+    "dependencies {\n    implementation 'org.springframework",
+    project,
+    [
+      {
+        group: "org.springframework.boot",
+        artifact: "spring-boot-starter-data-jpa",
+        latestVersion: "4.1.1",
+        packaging: "jar",
+      },
+    ],
+  );
+  assert.ok(configurations.some((item) => item.label === "developmentOnly"));
+  assert.ok(
+    dependencies.some(
+      (item) =>
+        item.label ===
+        "org.springframework.boot:spring-boot-starter-web:4.1.1",
+    ),
+  );
+  assert.ok(
+    dependencies.some(
+      (item) =>
+        item.label ===
+        "org.springframework.boot:spring-boot-starter-data-jpa",
+    ),
+  );
+});
+
+test("offers Maven group IDs for a short org prefix", () => {
+  const suggestions = getGradleCompletions(
+    "dependencies {\n    implementation 'org.",
+  );
+  assert.ok(
+    suggestions.some(
+      (item) => item.label === "org.springframework.boot:",
+    ),
+  );
+});
+
+test("suggests existing tasks and task configuration methods", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: ["buildAssets", "bootJar", "processResources"],
+    configurations: [],
+    dependencies: [],
+  };
+  const taskNames = getGradleCompletions("tasks.named('boot", project);
+  const taskMethods = getGradleCompletions("tasks.re");
+  const taskActions = getGradleCompletions(
+    "tasks.named('bootJar') {\n    dep",
+    project,
+  );
+  assert.ok(taskNames.some((item) => item.label === "bootJar"));
+  assert.ok(taskMethods.some((item) => item.label === "register"));
+  assert.ok(taskActions.some((item) => item.label === "dependsOn"));
+});
