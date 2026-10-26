@@ -1,10 +1,27 @@
 {
   "name": "gradle-dsl-assistant",
   "displayName": "Gradle DSL Assistant",
-  "description": "Gradle build-script completion and Maven Central search for Groovy and Kotlin DSL",
-  "version": "0.4.0",
+  "description": "Context-aware Gradle DSL completions and Maven Central dependency search for Groovy and Kotlin build scripts",
+  "version": "0.1.0",
   "publisher": "gradle-dsl-assistant",
+  "author": "Houssam OUATMANI",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Houssam-OUATMANI/gradle-dsl-assistant.git"
+  },
+  "homepage": "https://github.com/Houssam-OUATMANI/gradle-dsl-assistant#readme",
+  "bugs": {
+    "url": "https://github.com/Houssam-OUATMANI/gradle-dsl-assistant/issues"
+  },
+  "keywords": [
+    "gradle",
+    "groovy",
+    "kotlin",
+    "dsl",
+    "maven-central",
+    "vscode"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },

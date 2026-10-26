@@ -1,9 +1,14 @@
 # Gradle DSL Assistant
 
-This extension adds Gradle-specific completions to Groovy and Kotlin Gradle
-build scripts (`build.gradle` and `build.gradle.kts`). It does not register a
-language, start a language server, or replace existing Groovy or Kotlin
-language extensions.
+Gradle DSL Assistant adds context-aware completions to Groovy and Kotlin Gradle
+build scripts (`build.gradle` and `build.gradle.kts`), plus automatic
+dependency suggestions from Maven Central.
+
+It complements rather than replaces existing Groovy and Kotlin language
+extensions: it does not register either language or start another language
+server.
+
+**Repository:** [github.com/Houssam-OUATMANI/gradle-dsl-assistant](https://github.com/Houssam-OUATMANI/gradle-dsl-assistant)
 
 ## Gradle DSL features
 
@@ -63,3 +68,6 @@ npm install
 npm test
 npm run package
 ```
+
+The packaged VS Code extension is written to
+`gradle-dsl-assistant-0.1.0.vsix`.
