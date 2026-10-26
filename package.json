@@ -1,6 +1,7 @@
 {
   "name": "gradle-dsl-assistant",
   "displayName": "Gradle DSL Assistant",
+  "icon": "icon.png",
   "description": "Context-aware Gradle DSL completions and Maven Central dependency search for Groovy and Kotlin build scripts",
   "version": "0.1.0",
   "publisher": "gradle-dsl-assistant",

@@ -35,6 +35,14 @@ test("does not claim the Groovy language or contribute a Groovy server", () => {
   assert.ok(manifest.activationEvents.includes("onLanguage:kotlin-script"));
 });
 
+test("declares the extension icon and includes a valid PNG asset", async () => {
+  assert.equal(manifest.icon, "icon.png");
+  const icon = await fs.readFile(path.join(__dirname, "..", manifest.icon));
+  assert.deepEqual(icon.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  assert.equal(icon.readUInt32BE(16), 500);
+  assert.equal(icon.readUInt32BE(20), 500);
+});
+
 test("accepts both Gradle Groovy and Kotlin build script filenames", () => {
   assert.equal(isGradleBuildScript("D:\\project\\build.gradle"), true);
   assert.equal(isGradleBuildScript("D:\\project\\build.gradle.kts"), true);

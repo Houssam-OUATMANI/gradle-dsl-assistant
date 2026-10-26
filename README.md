@@ -1,5 +1,7 @@
 # Gradle DSL Assistant
 
+![Gradle DSL Assistant icon](icon.png)
+
 Gradle DSL Assistant adds context-aware completions to Groovy and Kotlin Gradle
 build scripts (`build.gradle` and `build.gradle.kts`), plus automatic
 dependency suggestions from Maven Central.
