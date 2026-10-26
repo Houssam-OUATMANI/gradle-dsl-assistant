@@ -8,6 +8,7 @@ import {
 import {
   getGradleCompletionReplacementStart,
   getGradleCompletions,
+  isGradleBuildScript,
 } from "./gradleCompletions";
 import { parseDependencyQuery, searchMavenCentral } from "./mavenCentral";
 
@@ -29,7 +30,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ],
     {
       async provideCompletionItems(document, position, token) {
-        if (!/\.gradle(?:\.kts)?$/i.test(document.uri.fsPath)) {
+        if (!isGradleBuildScript(document.uri.fsPath)) {
           return [];
         }
 

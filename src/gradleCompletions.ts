@@ -9,6 +9,10 @@ export interface GradleCompletion {
   sortText: string;
 }
 
+export function isGradleBuildScript(filePath: string): boolean {
+  return /\.gradle(?:\.kts)?$/i.test(filePath);
+}
+
 const PLUGIN_IDS = [
   "java",
   "java-library",

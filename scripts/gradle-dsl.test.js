@@ -11,6 +11,7 @@ const {
 const {
   getGradleCompletionReplacementStart,
   getGradleCompletions,
+  isGradleBuildScript,
 } = require("../out/gradleCompletions.js");
 const { parseDependencyQuery } = require("../out/mavenCentral.js");
 
@@ -30,6 +31,15 @@ test("does not claim the Groovy language or contribute a Groovy server", () => {
       "gradleDslAssistant.mavenSearch"
     ],
   );
+  assert.ok(manifest.activationEvents.includes("onLanguage:kotlin"));
+  assert.ok(manifest.activationEvents.includes("onLanguage:kotlin-script"));
+});
+
+test("accepts both Gradle Groovy and Kotlin build script filenames", () => {
+  assert.equal(isGradleBuildScript("D:\\project\\build.gradle"), true);
+  assert.equal(isGradleBuildScript("D:\\project\\build.gradle.kts"), true);
+  assert.equal(isGradleBuildScript("D:\\project\\settings.gradle.kts"), true);
+  assert.equal(isGradleBuildScript("D:\\project\\settings.gradle.kts.txt"), false);
 });
 
 test("finds the settings root above a subproject build file", async () => {
