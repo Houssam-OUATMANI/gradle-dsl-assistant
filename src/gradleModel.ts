@@ -25,8 +25,16 @@ const GRADLE_INIT_SCRIPT = `gradle.projectsEvaluated {
             path: project.path,
             name: project.name,
             tasks: project.tasks.names.sort(),
+            taskTypes: project.tasks.collectEntries { task ->
+                def taskType = task.class
+                while (taskType.simpleName.endsWith('_Decorated') && taskType.superclass) {
+                    taskType = taskType.superclass
+                }
+                [(task.name): taskType.simpleName]
+            },
             configurations: project.configurations.names.sort(),
-            dependencies: dependencies.sort()
+            dependencies: dependencies.sort(),
+            extensions: project.extensions.extensionsSchema.elements.collect { it.name }.sort()
         ])
     }
 
@@ -43,8 +51,10 @@ export interface GradleProjectModel {
   path: string;
   name: string;
   tasks: string[];
+  taskTypes: Record<string, string>;
   configurations: string[];
   dependencies: string[];
+  extensions: string[];
 }
 
 export interface GradleProjectModelResult {
@@ -113,8 +123,19 @@ function isGradleProjectModel(value: unknown): value is GradleProjectModel {
     typeof project.path === "string" &&
     typeof project.name === "string" &&
     isStringArray(project.tasks) &&
+    isStringRecord(project.taskTypes) &&
     isStringArray(project.configurations) &&
-    isStringArray(project.dependencies)
+    isStringArray(project.dependencies) &&
+    isStringArray(project.extensions)
+  );
+}
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((entry) => typeof entry === "string")
   );
 }
 

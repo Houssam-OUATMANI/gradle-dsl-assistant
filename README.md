@@ -7,11 +7,19 @@ language extensions.
 
 ## Gradle DSL features
 
-- Completion for dependency configurations and task APIs in both DSLs,
-  including `tasks.register`, `tasks.named`, task names, and common task
-  actions.
+- Context-aware completion for the common Gradle project, settings, plugin,
+  repository, dependency, configuration, Java, application, publishing,
+  testing, source-set and task blocks in Groovy and Kotlin DSL.
+- Project methods and properties, plugin declarations, dependency helpers,
+  repository declarations, toolchains, publications, test suites and wrapper
+  configuration.
+- Task container APIs and project task names, plus common task actions and
+  type-specific APIs for `Copy`, `Sync`, `Jar`, `Test`, `JavaCompile`, `Exec`
+  and `Delete`.
 - Project-specific task names, dependency configurations and declared
-  dependencies from the evaluated Gradle project model.
+  dependencies, applied extension names and existing task types from the
+  evaluated Gradle project model.
+- Context detection ignores braces in ordinary quoted strings and comments.
 - Maven Central artifact search while entering a dependency coordinate, for
   example `implementation 'org.springframework.boot:spring-boot'`.
 - Common Maven group IDs are suggested for short prefixes such as `org.`; after
@@ -32,6 +40,14 @@ catalogs, platforms and BOMs can continue to manage versions. Disable
 Use existing Groovy and Kotlin language extensions for syntax highlighting,
 diagnostics, hover and navigation. This extension contributes Gradle DSL
 completion for `.gradle` and `.gradle.kts` files.
+
+Gradle plugins can add arbitrary project-specific DSL blocks and task types.
+The extension completes the Gradle core DSL and the project model it can
+discover; plugin-specific APIs not represented by that model are not guaranteed
+to have completions. This is a completion provider, not a replacement for
+Gradle's Kotlin/Groovy compilers or a full language server, so it does not
+currently provide comprehensive diagnostics, refactoring or semantic
+navigation.
 
 The project model is refreshed using `help` through the Gradle Wrapper when
 available, otherwise through Gradle on `PATH`. Gradle evaluates build scripts

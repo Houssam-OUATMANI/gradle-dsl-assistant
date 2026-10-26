@@ -83,8 +83,10 @@ test("validates the Gradle DSL project model response", () => {
             path: ":",
             name: "sample",
             tasks: ["build", "bootJar"],
+            taskTypes: { build: "DefaultTask", bootJar: "BootJar" },
             configurations: ["implementation", "runtimeOnly"],
             dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
+            extensions: ["java", "application"],
           },
         ],
       }),
@@ -96,8 +98,10 @@ test("validates the Gradle DSL project model response", () => {
           path: ":",
           name: "sample",
           tasks: ["build", "bootJar"],
+          taskTypes: { build: "DefaultTask", bootJar: "BootJar" },
           configurations: ["implementation", "runtimeOnly"],
           dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
+          extensions: ["java", "application"],
         },
       ],
     },
@@ -149,6 +153,41 @@ test("suggests installed plugin IDs in the plugins block", () => {
     "plugins {\n    id 'org.springframework",
   );
   assert.ok(items.some((item) => item.label === "org.springframework.boot"));
+});
+
+test("suggests the standard top-level Gradle DSL blocks and properties", () => {
+  const blocks = getGradleCompletions("sou");
+  const properties = getGradleCompletions("ver");
+  for (const name of [
+    "plugins",
+    "dependencies",
+    "repositories",
+    "tasks",
+    "java",
+    "publishing",
+    "sourceSets",
+  ]) {
+    assert.ok(blocks.some((item) => item.label === name), name);
+  }
+  assert.ok(properties.some((item) => item.label === "version"));
+});
+
+test("suggests core repository and Java toolchain DSL entries by block", () => {
+  const repositories = getGradleCompletions("repositories {\n    mavenC");
+  const toolchain = getGradleCompletions(
+    "java {\n    toolchain {\n        languageV",
+  );
+  assert.ok(repositories.some((item) => item.label === "mavenCentral"));
+  assert.ok(toolchain.some((item) => item.label === "languageVersion"));
+});
+
+test("ignores braces inside comments and strings when determining DSL context", () => {
+  const dependencies = getGradleCompletions(
+    'dependencies {\n    // } not the end of this block\n    implementation("org.example:lib")\n    implementation("org.example:lib2")\n    implementation("org.',
+  );
+  assert.ok(
+    dependencies.some((item) => item.label === "org.springframework.boot:"),
+  );
 });
 
 test("supports Kotlin Gradle plugin and dependency call syntax", () => {
@@ -226,8 +265,14 @@ test("suggests existing tasks and task configuration methods", () => {
     path: ":",
     name: "sample",
     tasks: ["buildAssets", "bootJar", "processResources"],
+    taskTypes: {
+      buildAssets: "Exec",
+      bootJar: "BootJar",
+      processResources: "ProcessResources",
+    },
     configurations: [],
     dependencies: [],
+    extensions: ["java"],
   };
   const taskNames = getGradleCompletions("tasks.named('boot", project);
   const taskMethods = getGradleCompletions("tasks.re");
@@ -238,6 +283,44 @@ test("suggests existing tasks and task configuration methods", () => {
   assert.ok(taskNames.some((item) => item.label === "bootJar"));
   assert.ok(taskMethods.some((item) => item.label === "register"));
   assert.ok(taskActions.some((item) => item.label === "dependsOn"));
+});
+
+test("suggests task-type-specific APIs for Kotlin and Groovy registrations", () => {
+  const kotlinCopy = getGradleCompletions(
+    'tasks.register<Copy>("copyAssets") {\n    fr',
+  );
+  const groovyJar = getGradleCompletions(
+    "tasks.register('archive', Jar) {\n    archive",
+  );
+  const kotlinTest = getGradleCompletions(
+    'tasks.named<Test>("test") {\n    useJUnit',
+  );
+  assert.ok(kotlinCopy.some((item) => item.label === "from"));
+  assert.ok(kotlinCopy.some((item) => item.label === "into"));
+  assert.ok(groovyJar.some((item) => item.label === "archiveBaseName"));
+  assert.ok(kotlinTest.some((item) => item.label === "useJUnitPlatform"));
+});
+
+test("uses the Gradle model for applied extensions and existing task types", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: ["copyAssets"],
+    taskTypes: { copyAssets: "Copy" },
+    configurations: [],
+    dependencies: [],
+    extensions: ["java", "application", "publishing"],
+  };
+  const extensions = getGradleCompletions(
+    'extensions.configure("ja',
+    project,
+  );
+  const taskActions = getGradleCompletions(
+    "tasks.named('copyAssets') {\n    fr",
+    project,
+  );
+  assert.ok(extensions.some((item) => item.label === "java"));
+  assert.ok(taskActions.some((item) => item.label === "from"));
 });
 
 test("keeps tasks receiver outside the method completion replacement range", () => {

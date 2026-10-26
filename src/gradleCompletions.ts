@@ -9,21 +9,319 @@ export interface GradleCompletion {
   sortText: string;
 }
 
+type Entry = readonly [string, string, GradleCompletion["kind"]?];
+
 export function isGradleBuildScript(filePath: string): boolean {
   return /\.gradle(?:\.kts)?$/i.test(filePath);
 }
 
-const PLUGIN_IDS = [
-  "java",
-  "java-library",
-  "application",
-  "org.springframework.boot",
-  "io.spring.dependency-management",
-  "org.jetbrains.kotlin.jvm",
-  "com.gradleup.shadow",
-  "maven-publish",
-  "war",
+const TOP_LEVEL: Entry[] = [
+  ["plugins", "Declare plugins applied to this project.", "module"],
+  ["buildscript", "Configure the build script classpath.", "module"],
+  ["pluginManagement", "Configure plugin repositories and resolution.", "module"],
+  ["dependencyResolutionManagement", "Configure dependency repositories and policies.", "module"],
+  ["repositories", "Declare dependency repositories.", "module"],
+  ["dependencies", "Declare project dependencies.", "module"],
+  ["configurations", "Declare dependency configurations.", "module"],
+  ["tasks", "Register and configure project tasks.", "module"],
+  ["allprojects", "Configure this project and all subprojects.", "module"],
+  ["subprojects", "Configure all subprojects.", "module"],
+  ["sourceSets", "Configure JVM source sets.", "module"],
+  ["java", "Configure the Java plugin.", "module"],
+  ["application", "Configure the Application plugin.", "module"],
+  ["publishing", "Configure publications and publishing repositories.", "module"],
+  ["testing", "Configure JVM test suites.", "module"],
+  ["reporting", "Configure project reports.", "module"],
+  ["signing", "Configure artifact signing.", "module"],
+  ["distributions", "Configure application distributions.", "module"],
+  ["wrapper", "Configure the Gradle Wrapper task.", "module"],
+  ["idea", "Configure IDEA project generation.", "module"],
+  ["eclipse", "Configure Eclipse project generation.", "module"],
+  ["group", "Set the project group.", "property"],
+  ["version", "Set the project version.", "property"],
+  ["description", "Set the project description.", "property"],
+  ["defaultTasks", "Set tasks run when Gradle is invoked without task names.", "method"],
+  ["apply", "Apply a plugin by ID or class.", "method"],
+  ["configure", "Configure a project, task or extension.", "method"],
+  ["extensions", "Access and configure project extensions.", "property"],
+  ["rootProject", "Access the root project.", "property"],
+  ["project", "Access a project by path.", "method"],
+  ["findProject", "Find a project by path.", "method"],
+  ["evaluationDependsOn", "Set project evaluation order.", "method"],
+  ["copy", "Configure and execute a file copy operation.", "method"],
+  ["delete", "Delete files.", "method"],
+  ["exec", "Execute an external process.", "method"],
+  ["file", "Resolve a path relative to the project.", "method"],
+  ["files", "Create a file collection.", "method"],
+  ["fileTree", "Create a filtered file tree.", "method"],
+  ["provider", "Create a lazy provider value.", "method"],
+  ["layout", "Access project layout locations.", "property"],
+  ["logger", "Access the project logger.", "property"],
+  ["gradle", "Access the Gradle build.", "property"],
 ];
+
+const BLOCK_ENTRIES: Record<string, Entry[]> = {
+  extensions: [
+    ["configure", "Configure a project extension.", "method"],
+    ["getByName", "Get a project extension by name.", "method"],
+    ["findByName", "Find a project extension by name.", "method"],
+    ["extraProperties", "Access extra project properties.", "property"],
+    ["add", "Add a project extension.", "method"],
+  ],
+  plugins: [
+    ["id", "Apply a plugin by its plugin ID.", "method"],
+    ["alias", "Apply a plugin from a version catalog.", "method"],
+    ["version", "Set the plugin version.", "method"],
+    ["apply", "Whether to apply the plugin.", "property"],
+  ],
+  pluginManagement: [
+    ["repositories", "Configure plugin lookup repositories.", "module"],
+    ["plugins", "Declare plugin versions for the build.", "module"],
+    ["resolutionStrategy", "Customize plugin request resolution.", "module"],
+    ["includeBuild", "Include a build that provides plugins.", "method"],
+  ],
+  dependencyResolutionManagement: [
+    ["repositories", "Declare dependency repositories for the build.", "module"],
+    ["repositoriesMode", "Control project-level repository behavior.", "property"],
+    ["versionCatalogs", "Declare dependency version catalogs.", "module"],
+    ["components", "Configure component metadata rules.", "module"],
+  ],
+  buildscript: [
+    ["repositories", "Declare buildscript repositories.", "module"],
+    ["dependencies", "Declare buildscript classpath dependencies.", "module"],
+    ["configurations", "Configure buildscript configurations.", "module"],
+  ],
+  repositories: [
+    ["mavenCentral", "Use Maven Central.", "method"],
+    ["google", "Use Google's Maven repository.", "method"],
+    ["mavenLocal", "Use the local Maven repository.", "method"],
+    ["gradlePluginPortal", "Use the Gradle Plugin Portal.", "method"],
+    ["maven", "Configure a Maven repository.", "method"],
+    ["ivy", "Configure an Ivy repository.", "method"],
+    ["flatDir", "Configure a flat-directory repository.", "method"],
+    ["exclusiveContent", "Restrict repository content to selected groups.", "method"],
+    ["content", "Filter the content resolved from this repository.", "method"],
+    ["credentials", "Configure repository credentials.", "method"],
+    ["url", "Set the repository URL.", "property"],
+    ["name", "Set the repository name.", "property"],
+  ],
+  dependencies: [
+    ["implementation", "Add a compile and runtime dependency.", "method"],
+    ["api", "Expose a dependency to consumers.", "method"],
+    ["compileOnly", "Add a compile-only dependency.", "method"],
+    ["compileOnlyApi", "Expose a compile-only dependency to consumers.", "method"],
+    ["runtimeOnly", "Add a runtime-only dependency.", "method"],
+    ["testImplementation", "Add a test compile and runtime dependency.", "method"],
+    ["testCompileOnly", "Add a test compile-only dependency.", "method"],
+    ["testRuntimeOnly", "Add a test runtime-only dependency.", "method"],
+    ["annotationProcessor", "Add an annotation processor dependency.", "method"],
+    ["testAnnotationProcessor", "Add a test annotation processor dependency.", "method"],
+    ["classpath", "Add a buildscript classpath dependency.", "method"],
+    ["platform", "Import a platform or BOM.", "method"],
+    ["enforcedPlatform", "Import a platform with enforced versions.", "method"],
+    ["testFixtures", "Depend on another project's test fixtures.", "method"],
+    ["constraints", "Declare dependency version constraints.", "module"],
+    ["components", "Configure component metadata rules.", "module"],
+    ["project", "Depend on another project in the build.", "method"],
+    ["files", "Depend on local files.", "method"],
+    ["fileTree", "Depend on files matching a file tree.", "method"],
+  ],
+  configurations: [
+    ["create", "Create a dependency configuration.", "method"],
+    ["register", "Register a dependency configuration lazily.", "method"],
+    ["maybeCreate", "Find or create a dependency configuration.", "method"],
+    ["named", "Configure a dependency configuration by name.", "method"],
+    ["all", "Configure every dependency configuration.", "method"],
+    ["configureEach", "Lazily configure every dependency configuration.", "method"],
+    ["matching", "Select configurations using a predicate.", "method"],
+    ["resolvable", "Create a resolvable dependency scope.", "method"],
+    ["consumable", "Create a consumable dependency scope.", "method"],
+    ["dependencyScope", "Create a dependency declaration scope.", "method"],
+    ["extendsFrom", "Inherit dependencies from other configurations.", "method"],
+  ],
+  tasks: [
+    ["register", "Register a task lazily.", "method"],
+    ["named", "Configure an existing task by name.", "method"],
+    ["withType", "Select tasks by type.", "method"],
+    ["configureEach", "Lazily configure matching tasks.", "method"],
+    ["matching", "Select tasks using a predicate.", "method"],
+    ["create", "Create a task eagerly.", "method"],
+    ["getByName", "Get a task by name.", "method"],
+    ["dependsOn", "Declare default task dependencies.", "method"],
+    ["defaultTasks", "Set default tasks for this project.", "method"],
+  ],
+  java: [
+    ["toolchain", "Configure the Java toolchain.", "module"],
+    ["sourceCompatibility", "Set the Java source language level.", "property"],
+    ["targetCompatibility", "Set the Java bytecode target level.", "property"],
+    ["withSourcesJar", "Create a sources JAR.", "method"],
+    ["withJavadocJar", "Create a Javadoc JAR.", "method"],
+    ["modularity", "Configure Java module support.", "module"],
+    ["disableAutoTargetJvm", "Disable automatic target JVM inference.", "method"],
+  ],
+  toolchain: [
+    ["languageVersion", "Select the Java language version.", "property"],
+    ["vendor", "Select the Java vendor.", "property"],
+    ["implementation", "Select the Java runtime implementation.", "property"],
+  ],
+  application: [
+    ["mainClass", "Set the application entry point.", "property"],
+    ["applicationDefaultJvmArgs", "Set default JVM arguments.", "property"],
+    ["applicationName", "Set the generated application name.", "property"],
+    ["executableDir", "Set the generated launcher directory.", "property"],
+    ["mainModule", "Set the Java module containing the entry point.", "property"],
+  ],
+  sourceSets: [
+    ["named", "Configure a source set by name.", "method"],
+    ["create", "Create a source set.", "method"],
+    ["getByName", "Get a source set by name.", "method"],
+    ["all", "Configure all source sets.", "method"],
+    ["configureEach", "Lazily configure every source set.", "method"],
+    ["main", "Configure the main source set.", "module"],
+    ["test", "Configure the test source set.", "module"],
+    ["java", "Configure Java source directories.", "module"],
+    ["resources", "Configure resource directories.", "module"],
+    ["compileClasspath", "Configure the source set compile classpath.", "property"],
+    ["runtimeClasspath", "Configure the source set runtime classpath.", "property"],
+  ],
+  publishing: [
+    ["publications", "Configure publications.", "module"],
+    ["repositories", "Configure publishing repositories.", "module"],
+    ["publications", "Create or configure a publication.", "method"],
+    ["repositories", "Add a Maven publishing repository.", "method"],
+  ],
+  testing: [
+    ["suites", "Configure test suites.", "module"],
+    ["useJUnit", "Use JUnit for tests.", "method"],
+    ["useJUnitJupiter", "Use JUnit Jupiter for tests.", "method"],
+    ["useJUnitPlatform", "Use the JUnit Platform.", "method"],
+    ["useTestNG", "Use TestNG for tests.", "method"],
+  ],
+  signing: [
+    ["sign", "Sign publications or configurations.", "method"],
+    ["required", "Set whether signing is required.", "property"],
+    ["useGpgCmd", "Use the local GPG command for signing.", "method"],
+    ["useInMemoryPgpKeys", "Configure in-memory PGP signing keys.", "method"],
+  ],
+  wrapper: [
+    ["gradleVersion", "Set the Gradle distribution version.", "property"],
+    ["distributionType", "Choose the Gradle distribution type.", "property"],
+    ["distributionUrl", "Set the Gradle distribution URL.", "property"],
+    ["gradleUserHome", "Set the Gradle user home directory.", "property"],
+    ["networkTimeout", "Set the download network timeout.", "property"],
+    ["validateDistributionUrl", "Validate the distribution URL.", "property"],
+  ],
+  constraints: [
+    ["add", "Add a dependency constraint.", "method"],
+    ["implementation", "Constrain an implementation dependency.", "method"],
+    ["api", "Constrain an API dependency.", "method"],
+    ["runtimeOnly", "Constrain a runtime dependency.", "method"],
+  ],
+  publications: [
+    ["create", "Create a publication.", "method"],
+    ["register", "Register a publication lazily.", "method"],
+    ["named", "Configure a publication by name.", "method"],
+    ["withType", "Configure publications by type.", "method"],
+  ],
+  suites: [
+    ["register", "Register a test suite.", "method"],
+    ["named", "Configure a test suite by name.", "method"],
+    ["withType", "Configure test suites by type.", "method"],
+    ["test", "Configure the default test suite.", "module"],
+  ],
+};
+
+const TASK_ENTRIES: Entry[] = [
+  ["dependsOn", "Add task dependencies.", "method"],
+  ["mustRunAfter", "Run this task after another task.", "method"],
+  ["shouldRunAfter", "Prefer running this task after another task.", "method"],
+  ["finalizedBy", "Run another task after this task.", "method"],
+  ["onlyIf", "Skip the task when a predicate is false.", "method"],
+  ["doFirst", "Add an action before task actions.", "method"],
+  ["doLast", "Add an action after task actions.", "method"],
+  ["enabled", "Enable or disable this task.", "property"],
+  ["group", "Set the task group.", "property"],
+  ["description", "Set the task description.", "property"],
+  ["timeout", "Set the task timeout.", "property"],
+  ["inputs", "Configure task inputs.", "property"],
+  ["outputs", "Configure task outputs.", "property"],
+  ["actions", "Access the task actions.", "property"],
+  ["state", "Access the task execution state.", "property"],
+  ["logger", "Access the task logger.", "property"],
+];
+
+const TASK_TYPE_ENTRIES: Record<string, Entry[]> = {
+  Copy: [
+    ["from", "Add source files to copy.", "method"],
+    ["into", "Set the destination directory.", "method"],
+    ["include", "Include matching files.", "method"],
+    ["exclude", "Exclude matching files.", "method"],
+    ["rename", "Rename copied files.", "method"],
+    ["eachFile", "Configure each copied file.", "method"],
+    ["filter", "Transform copied file contents.", "method"],
+    ["duplicatesStrategy", "Choose how duplicate files are handled.", "property"],
+    ["includeEmptyDirs", "Include empty directories.", "property"],
+  ],
+  Sync: [
+    ["from", "Add source files to synchronize.", "method"],
+    ["into", "Set the destination directory.", "method"],
+    ["include", "Include matching files.", "method"],
+    ["exclude", "Exclude matching files.", "method"],
+    ["preserve", "Configure files preserved in the destination.", "method"],
+    ["duplicatesStrategy", "Choose how duplicate files are handled.", "property"],
+  ],
+  Jar: [
+    ["archiveBaseName", "Set the archive base name.", "property"],
+    ["archiveVersion", "Set the archive version.", "property"],
+    ["archiveClassifier", "Set the archive classifier.", "property"],
+    ["archiveExtension", "Set the archive extension.", "property"],
+    ["archiveFileName", "Set the archive file name.", "property"],
+    ["destinationDirectory", "Set the archive output directory.", "property"],
+    ["manifest", "Configure the JAR manifest.", "module"],
+    ["from", "Add files to the archive.", "method"],
+    ["into", "Set the destination path within the archive.", "method"],
+    ["duplicatesStrategy", "Choose how duplicate files are handled.", "property"],
+  ],
+  Test: [
+    ["useJUnitPlatform", "Run tests on the JUnit Platform.", "method"],
+    ["useJUnit", "Run tests with JUnit.", "method"],
+    ["useTestNG", "Run tests with TestNG.", "method"],
+    ["testLogging", "Configure test logging.", "module"],
+    ["filter", "Filter tests by class or method.", "module"],
+    ["reports", "Configure test reports.", "module"],
+    ["maxParallelForks", "Set the maximum parallel test processes.", "property"],
+    ["maxHeapSize", "Set the maximum heap for a test process.", "property"],
+    ["jvmArgs", "Set JVM arguments for test processes.", "method"],
+    ["systemProperty", "Set a system property for test processes.", "method"],
+    ["failFast", "Stop after the first failing test.", "property"],
+    ["ignoreFailures", "Continue the build when tests fail.", "property"],
+  ],
+  JavaCompile: [
+    ["source", "Set Java source files.", "property"],
+    ["sourceCompatibility", "Set the Java source language level.", "property"],
+    ["targetCompatibility", "Set the Java bytecode target level.", "property"],
+    ["destinationDirectory", "Set the class output directory.", "property"],
+    ["javaCompiler", "Select the Java compiler toolchain.", "property"],
+    ["options", "Configure compiler options.", "module"],
+    ["options.release", "Set the Java platform release.", "property"],
+    ["options.compilerArgs", "Set additional compiler arguments.", "property"],
+    ["options.encoding", "Set the source encoding.", "property"],
+  ],
+  Exec: [
+    ["commandLine", "Set the executable and arguments.", "method"],
+    ["executable", "Set the executable path.", "property"],
+    ["args", "Add process arguments.", "method"],
+    ["environment", "Set process environment variables.", "method"],
+    ["workingDir", "Set the process working directory.", "property"],
+    ["standardInput", "Set the process standard input.", "property"],
+    ["standardOutput", "Set the process standard output.", "property"],
+    ["ignoreExitValue", "Do not fail when the process exits unsuccessfully.", "property"],
+  ],
+  Delete: [
+    ["delete", "Add files to delete.", "method"],
+    ["followSymlinks", "Follow symbolic links when deleting.", "property"],
+  ],
+};
 
 const COMMON_CONFIGURATIONS = [
   "implementation",
@@ -52,60 +350,17 @@ const COMMON_MAVEN_GROUPS = [
   "org.yaml",
 ];
 
-const TASK_METHODS: GradleCompletion[] = [
-  {
-    label: "register",
-    detail: "Register a new Gradle task lazily.",
-    insertText: "register",
-    kind: "method",
-    sortText: "0-register",
-  },
-  {
-    label: "named",
-    detail: "Configure an existing Gradle task by name.",
-    insertText: "named",
-    kind: "method",
-    sortText: "0-named",
-  },
-  {
-    label: "withType",
-    detail: "Configure tasks of a given type.",
-    insertText: "withType",
-    kind: "method",
-    sortText: "0-withType",
-  },
-  {
-    label: "configureEach",
-    detail: "Lazily configure every matching task.",
-    insertText: "configureEach",
-    kind: "method",
-    sortText: "0-configureEach",
-  },
-  {
-    label: "create",
-    detail: "Create a task eagerly.",
-    insertText: "create",
-    kind: "method",
-    sortText: "0-create",
-  },
+const PLUGIN_IDS = [
+  "java",
+  "java-library",
+  "application",
+  "org.springframework.boot",
+  "io.spring.dependency-management",
+  "org.jetbrains.kotlin.jvm",
+  "com.gradleup.shadow",
+  "maven-publish",
+  "war",
 ];
-
-const TASK_PROPERTIES: GradleCompletion[] = [
-  ["dependsOn", "Add task dependencies."],
-  ["doFirst", "Add an action that runs before the task actions."],
-  ["doLast", "Add an action that runs after the task actions."],
-  ["enabled", "Enable or disable this task."],
-  ["group", "Set the task group shown by Gradle."],
-  ["description", "Set the task description."],
-  ["inputs", "Configure task inputs."],
-  ["outputs", "Configure task outputs."],
-].map(([label, detail]) => ({
-  label,
-  detail,
-  insertText: label,
-  kind: "property",
-  sortText: `1-${label}`,
-}));
 
 export function getGradleCompletions(
   textBeforeCursor: string,
@@ -115,107 +370,98 @@ export function getGradleCompletions(
   const currentLine = textBeforeCursor.slice(
     textBeforeCursor.lastIndexOf("\n") + 1,
   );
+  const blocks = getOpenBlocks(textBeforeCursor);
+  const activeBlock = [...blocks].reverse().find(Boolean);
   const results: GradleCompletion[] = [];
 
-  if (isInsideBlock(textBeforeCursor, "plugins")) {
-    if (/^\s*id\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
-      results.push(
-        ...PLUGIN_IDS.map((id) => ({
-          label: id,
-          detail: "Gradle plugin ID",
-          insertText: id,
-          kind: "class" as const,
-          sortText: `0-${id}`,
-        })),
-      );
-    }
+  if (!activeBlock) {
+    results.push(...toCompletions(TOP_LEVEL));
   }
 
-  if (isInsideBlock(textBeforeCursor, "dependencies")) {
-    if (/^\s*[A-Za-z][\w-]*\s*\(?\s*$/.test(currentLine)) {
-      const configurations = new Set([
-        ...COMMON_CONFIGURATIONS,
-        ...(project?.configurations ?? []),
-      ]);
-      results.push(
-        ...[...configurations].map((configuration) => ({
-          label: configuration,
-          detail: project?.configurations.includes(configuration)
-            ? "Configuration in this Gradle project"
-            : "Gradle dependency configuration",
-          insertText: configuration,
-          kind: "property" as const,
-          sortText: `0-${configuration}`,
-        })),
-      );
-    }
+  if (activeBlock && BLOCK_ENTRIES[activeBlock]) {
+    results.push(...toCompletions(BLOCK_ENTRIES[activeBlock]));
+  }
 
+  if (activeBlock === "plugins" && /^\s*id\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
+    results.push(
+      ...PLUGIN_IDS.map((id) => completion(id, "Gradle plugin ID", "class")),
+    );
+  }
+
+  if (activeBlock === "dependencies") {
+    results.push(
+      ...[...new Set([...COMMON_CONFIGURATIONS, ...(project?.configurations ?? [])])]
+        .map((name) => completion(name, "Gradle dependency configuration", "method")),
+    );
     if (/^\s*[A-Za-z][\w-]*\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
       const coordinatePrefix = currentLine.match(/['"]([^'"]*)$/)?.[1] ?? "";
       if (!coordinatePrefix.includes(":")) {
         const groups = new Set([
-          ...COMMON_MAVEN_GROUPS.filter((group) =>
-            group.startsWith(coordinatePrefix),
-          ),
+          ...COMMON_MAVEN_GROUPS.filter((group) => group.startsWith(coordinatePrefix)),
           ...mavenArtifacts
             .map((artifact) => artifact.group)
             .filter((group) => group.startsWith(coordinatePrefix)),
         ]);
         results.push(
-          ...[...groups].map((group) => ({
-            label: `${group}:`,
-            detail: "Maven Central group — continue with an artifact name",
-            insertText: `${group}:`,
-            kind: "module" as const,
-            sortText: `0-${group}`,
-          })),
+          ...[...groups].map((group) =>
+            completion(`${group}:`, "Maven Central group", "module"),
+          ),
         );
       }
       results.push(
-        ...(project?.dependencies ?? []).map((dependency) => ({
-          label: dependency,
-          detail: "Dependency declared in this Gradle project",
-          insertText: dependency,
-          kind: "value" as const,
-          sortText: `1-${dependency}`,
-        })),
-        ...mavenArtifacts.map((dependency) => ({
-          label: `${dependency.group}:${dependency.artifact}`,
-          detail: `Maven Central • latest: ${dependency.latestVersion} • ${dependency.packaging}`,
-          insertText: `${dependency.group}:${dependency.artifact}`,
-          kind: "value" as const,
-          sortText: `2-${dependency.group}:${dependency.artifact}`,
-        })),
+        ...(project?.dependencies ?? []).map((dependency) =>
+          completion(dependency, "Dependency declared in this project", "value"),
+        ),
+        ...mavenArtifacts.map((artifact) =>
+          completion(
+            `${artifact.group}:${artifact.artifact}`,
+            `Maven Central • latest: ${artifact.latestVersion} • ${artifact.packaging}`,
+            "value",
+          ),
+        ),
       );
     }
   }
 
-  if (/tasks\.\s*[\w]*$/.test(currentLine)) {
-    results.push(...TASK_METHODS);
+  if (/\btasks\.\s*[\w]*$/.test(currentLine)) {
+    results.push(...toCompletions(BLOCK_ENTRIES.tasks));
   }
 
-  const taskNamePrefix =
-    /tasks\.(?:named|register|getByName)(?:<[^>]+>)?\s*\(\s*['"][^'"]*$/.test(
-      currentLine,
-    );
-  if (taskNamePrefix) {
+  if (/tasks\.(?:named|register|getByName)(?:<[^>]+>)?\s*\(\s*['"][^'"]*$/.test(currentLine)) {
     results.push(
-      ...(project?.tasks ?? []).map((task) => ({
-        label: task,
-        detail: "Task in this Gradle project",
-        insertText: task,
-        kind: "value" as const,
-        sortText: `0-${task}`,
-      })),
+      ...(project?.tasks ?? []).map((task) =>
+        completion(task, "Task in this Gradle project", "value"),
+      ),
     );
   }
 
   if (isInsideTaskConfiguration(textBeforeCursor)) {
-    const typedPrefix = currentLine.trim();
+    results.push(...toCompletions(TASK_ENTRIES));
+    const taskType =
+      getRegisteredTaskType(textBeforeCursor) ??
+      getConfiguredTaskType(textBeforeCursor, project);
+    if (taskType && TASK_TYPE_ENTRIES[taskType]) {
+      results.push(...toCompletions(TASK_TYPE_ENTRIES[taskType]));
+    }
+  }
+
+  if (
+    /^extensions\.(?:getByName|findByName|configure)(?:<[^>]+>)?\s*\(\s*['"][^'"]*$/.test(
+      currentLine,
+    )
+  ) {
     results.push(
-      ...TASK_PROPERTIES.filter((property) =>
-        property.label.startsWith(typedPrefix),
+      ...(project?.extensions ?? []).map((name) =>
+        completion(name, "Extension applied to this project", "value"),
       ),
+    );
+  }
+
+  if (activeBlock === "sourceSets" && project) {
+    results.push(
+      ...project.configurations
+        .filter((configuration) => /^(?:main|test|[A-Za-z]\w*)/.test(configuration))
+        .map((name) => completion(name, "Source-set configuration in this project", "property")),
     );
   }
 
@@ -244,37 +490,134 @@ export function getGradleCompletionReplacementStart(
   return Math.max(0, currentLine.length - wordPrefix.length);
 }
 
-function isInsideBlock(text: string, blockName: string): boolean {
-  const expression = new RegExp(`\\b${blockName}\\s*\\{`, "g");
-  let match: RegExpExecArray | null;
-  let openIndex = -1;
-  while ((match = expression.exec(text)) !== null) {
-    if (braceDepth(text.slice(match.index + match[0].length)) >= 0) {
-      openIndex = match.index;
+function completion(
+  label: string,
+  detail: string,
+  kind: GradleCompletion["kind"],
+): GradleCompletion {
+  return {
+    label,
+    detail,
+    insertText: label,
+    kind,
+    sortText: `${kind === "module" ? "0" : "1"}-${label}`,
+  };
+}
+
+function toCompletions(entries: Entry[]): GradleCompletion[] {
+  return entries.map(([label, detail, kind = "method"]) =>
+    completion(label, detail, kind),
+  );
+}
+
+function getOpenBlocks(text: string): string[] {
+  const masked = maskStringsAndComments(text);
+  const stack: string[] = [];
+  for (let index = 0; index < masked.length; index += 1) {
+    if (masked[index] === "{") {
+      const prefix = masked.slice(0, index);
+      const match = prefix.match(
+        /((?:[\w$]+\.)?[\w$]+)(?:\s*<[^<>]*>)?\s*(?:\([^{}]*\))?\s*$/,
+      );
+      stack.push(match?.[1].split(".").at(-1) ?? "");
+    } else if (masked[index] === "}") {
+      stack.pop();
     }
   }
-  return openIndex >= 0;
+  return stack;
+}
+
+function maskStringsAndComments(text: string): string {
+  const characters = text.split("");
+  let quote = "";
+  let lineComment = false;
+  let blockComment = false;
+  for (let index = 0; index < characters.length; index += 1) {
+    const character = characters[index];
+    const next = characters[index + 1];
+    if (lineComment) {
+      if (character === "\n") {
+        lineComment = false;
+      } else {
+        characters[index] = " ";
+      }
+      continue;
+    }
+    if (blockComment) {
+      if (character === "*" && next === "/") {
+        characters[index] = " ";
+        characters[index + 1] = " ";
+        index += 1;
+        blockComment = false;
+      } else if (character !== "\n") {
+        characters[index] = " ";
+      }
+      continue;
+    }
+    if (quote) {
+      if (character === "\\") {
+        characters[index] = " ";
+        if (next !== undefined && next !== "\n") {
+          characters[index + 1] = " ";
+          index += 1;
+        }
+      } else if (character === quote) {
+        characters[index] = " ";
+        quote = "";
+      } else if (character !== "\n") {
+        characters[index] = " ";
+      }
+      continue;
+    }
+    if (character === "/" && next === "/") {
+      characters[index] = " ";
+      characters[index + 1] = " ";
+      index += 1;
+      lineComment = true;
+    } else if (character === "/" && next === "*") {
+      characters[index] = " ";
+      characters[index + 1] = " ";
+      index += 1;
+      blockComment = true;
+    } else if (character === "'" || character === '"' || character === "`") {
+      characters[index] = " ";
+      quote = character;
+    }
+  }
+  return characters.join("");
 }
 
 function isInsideTaskConfiguration(text: string): boolean {
-  const expression = /\btasks\.(?:named|register)\s*\([^)]*\)\s*\{/g;
-  let match: RegExpExecArray | null;
-  while ((match = expression.exec(text)) !== null) {
-    if (braceDepth(text.slice(match.index + match[0].length)) >= 0) {
-      return true;
-    }
-  }
-  return false;
+  const masked = maskStringsAndComments(text);
+  return /\btasks\.(?:named|register|create)\s*(?:<[^>]+>)?\s*\([^)]*\)\s*\{[^}]*$/.test(
+    masked,
+  );
 }
 
-function braceDepth(text: string): number {
-  let depth = 0;
-  for (const character of text) {
-    if (character === "{") {
-      depth += 1;
-    } else if (character === "}") {
-      depth -= 1;
-    }
+function getRegisteredTaskType(text: string): string | undefined {
+  const masked = maskStringsAndComments(text);
+  const match = masked.match(
+    /\btasks\.(?:named|register|create)\s*<([\w.$]+)>[^{}]*\{[^}]*$/,
+  );
+  if (match) {
+    return match[1].split(".").at(-1);
   }
-  return depth;
+  const groovyMatch = masked.match(
+    /\btasks\.(?:register|create)\s*\([^,]+,\s*([\w.$]+)(?:\.class)?\s*\)[^{}]*\{[^}]*$/,
+  );
+  return groovyMatch?.[1].split(".").at(-1);
+}
+
+function getConfiguredTaskType(
+  text: string,
+  project?: GradleProjectModel,
+): string | undefined {
+  const expression =
+    /\btasks\.(?:named|getByName)\s*(?:<[^>]+>)?\s*\(\s*['"]([^'"]+)['"]/g;
+  let match: RegExpExecArray | null;
+  let taskName: string | undefined;
+  while ((match = expression.exec(text)) !== null) {
+    taskName = match[1];
+  }
+  return taskName ? project?.taskTypes[taskName] : undefined;
 }
