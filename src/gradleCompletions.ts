@@ -114,7 +114,7 @@ export function getGradleCompletions(
   const results: GradleCompletion[] = [];
 
   if (isInsideBlock(textBeforeCursor, "plugins")) {
-    if (/^\s*id\s+['"][^'"]*$/.test(currentLine)) {
+    if (/^\s*id\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
       results.push(
         ...PLUGIN_IDS.map((id) => ({
           label: id,
@@ -128,7 +128,7 @@ export function getGradleCompletions(
   }
 
   if (isInsideBlock(textBeforeCursor, "dependencies")) {
-    if (/^\s*[A-Za-z][\w-]*$/.test(currentLine.trim())) {
+    if (/^\s*[A-Za-z][\w-]*\s*\(?\s*$/.test(currentLine)) {
       const configurations = new Set([
         ...COMMON_CONFIGURATIONS,
         ...(project?.configurations ?? []),
@@ -191,7 +191,7 @@ export function getGradleCompletions(
   }
 
   const taskNamePrefix =
-    /tasks\.(?:named|register|getByName)\s*\(\s*['"][^'"]*$/.test(
+    /tasks\.(?:named|register|getByName)(?:<[^>]+>)?\s*\(\s*['"][^'"]*$/.test(
       currentLine,
     );
   if (taskNamePrefix) {
@@ -220,6 +220,24 @@ export function getGradleCompletions(
     unique.set(`${result.label}\0${result.detail}`, result);
   }
   return [...unique.values()];
+}
+
+export function getGradleCompletionReplacementStart(
+  currentLine: string,
+  coordinatePrefix?: string,
+): number {
+  if (coordinatePrefix) {
+    const coordinateStart = currentLine.lastIndexOf(coordinatePrefix);
+    if (coordinateStart >= 0) {
+      return coordinateStart;
+    }
+  }
+
+  const wordPattern = /\btasks\.\s*[\w]*$/.test(currentLine)
+    ? /[\w]*$/
+    : /[\w.-]+$/;
+  const wordPrefix = currentLine.match(wordPattern)?.[0] ?? "";
+  return Math.max(0, currentLine.length - wordPrefix.length);
 }
 
 function isInsideBlock(text: string, blockName: string): boolean {

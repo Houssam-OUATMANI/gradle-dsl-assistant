@@ -8,7 +8,10 @@ const {
   findGradleProjectRoot,
   parseGradleProjectModelResult,
 } = require("../out/gradleModel.js");
-const { getGradleCompletions } = require("../out/gradleCompletions.js");
+const {
+  getGradleCompletionReplacementStart,
+  getGradleCompletions,
+} = require("../out/gradleCompletions.js");
 const { parseDependencyQuery } = require("../out/mavenCentral.js");
 
 test("does not claim the Groovy language or contribute a Groovy server", () => {
@@ -129,6 +132,24 @@ test("suggests installed plugin IDs in the plugins block", () => {
   assert.ok(items.some((item) => item.label === "org.springframework.boot"));
 });
 
+test("supports Kotlin Gradle plugin and dependency call syntax", () => {
+  const plugins = getGradleCompletions(
+    'plugins {\n    id("org.jetbrains.kotlin',
+  );
+  const dependencies = getGradleCompletions(
+    'dependencies {\n    implementation("org.springframework.boot',
+  );
+  assert.ok(plugins.some((item) => item.label === "org.jetbrains.kotlin.jvm"));
+  assert.ok(
+    dependencies.some((item) => item.label === "org.springframework.boot:"),
+  );
+  assert.ok(
+    parseDependencyQuery(
+      'dependencies {\n    implementation("org.springframework.boot:spring-boot',
+    ),
+  );
+});
+
 test("suggests project configurations and declared dependencies", () => {
   const project = {
     path: ":",
@@ -198,4 +219,17 @@ test("suggests existing tasks and task configuration methods", () => {
   assert.ok(taskNames.some((item) => item.label === "bootJar"));
   assert.ok(taskMethods.some((item) => item.label === "register"));
   assert.ok(taskActions.some((item) => item.label === "dependsOn"));
+});
+
+test("keeps tasks receiver outside the method completion replacement range", () => {
+  assert.equal(getGradleCompletionReplacementStart("tasks.re"), 6);
+  assert.equal(getGradleCompletionReplacementStart("tasks."), 6);
+  assert.equal(getGradleCompletionReplacementStart("tasks.named<Jar>("), 17);
+  assert.equal(
+    getGradleCompletionReplacementStart(
+      'implementation("org.springframework.boot:spring-boot',
+      "org.springframework.boot:spring-boot",
+    ),
+    16,
+  );
 });

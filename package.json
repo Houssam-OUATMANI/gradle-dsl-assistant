@@ -15,6 +15,8 @@
   "activationEvents": [
     "onLanguage:groovy",
     "onLanguage:gradle",
+    "onLanguage:kotlin",
+    "onLanguage:kotlin-script",
     "onCommand:gradleGroovy.refreshModel"
   ],
   "main": "./out/extension.js",

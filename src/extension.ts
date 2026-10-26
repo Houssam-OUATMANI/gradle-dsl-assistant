@@ -5,7 +5,10 @@ import {
   discoverGradleProjectModel,
   findGradleProjectRoot,
 } from "./gradleModel";
-import { getGradleCompletions } from "./gradleCompletions";
+import {
+  getGradleCompletionReplacementStart,
+  getGradleCompletions,
+} from "./gradleCompletions";
 import { parseDependencyQuery, searchMavenCentral } from "./mavenCentral";
 
 let outputChannel: vscode.OutputChannel | undefined;
@@ -21,10 +24,12 @@ export function activate(context: vscode.ExtensionContext): void {
     [
       { scheme: "file", language: "groovy" },
       { scheme: "file", language: "gradle" },
+      { scheme: "file", language: "kotlin" },
+      { scheme: "file", language: "kotlin-script" },
     ],
     {
       async provideCompletionItems(document, position, token) {
-        if (path.extname(document.uri.fsPath).toLowerCase() !== ".gradle") {
+        if (!/\.gradle(?:\.kts)?$/i.test(document.uri.fsPath)) {
           return [];
         }
 
@@ -48,14 +53,10 @@ export function activate(context: vscode.ExtensionContext): void {
         const currentLine = textBeforeCursor.slice(
           textBeforeCursor.lastIndexOf("\n") + 1,
         );
-        const wordPrefix = currentLine.match(/[\w.-]+$/)?.[0] ?? "";
-        const coordinateStart = dependencyQuery
-          ? currentLine.lastIndexOf(dependencyQuery.coordinatePrefix)
-          : -1;
-        const startCharacter =
-          coordinateStart >= 0
-            ? coordinateStart
-            : Math.max(0, position.character - wordPrefix.length);
+        const startCharacter = getGradleCompletionReplacementStart(
+          currentLine,
+          dependencyQuery?.coordinatePrefix,
+        );
         const range = new vscode.Range(
           position.line,
           startCharacter,
@@ -107,7 +108,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
   const buildFileWatcher = vscode.workspace.createFileSystemWatcher(
-    "**/{build.gradle,settings.gradle,gradle.properties,gradle-wrapper.properties}",
+    "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,gradle.properties,gradle-wrapper.properties}",
   );
   const fileListeners = [
     buildFileWatcher.onDidChange((uri) => scheduleGradleRefresh(uri)),
