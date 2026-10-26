@@ -28,7 +28,8 @@
   },
   "categories": [
     "Programming Languages",
-    "Build Tools"
+    "Snippets",
+    "Other"
   ],
   "activationEvents": [
     "onLanguage:groovy",
