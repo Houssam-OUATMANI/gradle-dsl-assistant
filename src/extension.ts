@@ -373,7 +373,7 @@ async function refreshGradleModel(
   const task = notifyUser
     ? vscode.window.withProgress(
         {
-          location: vscode.ProgressLocation.Notification,
+        location: vscode.ProgressLocation.Window,
           title: "Refreshing Gradle DSL model",
           cancellable: false,
         },

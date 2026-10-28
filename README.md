@@ -68,8 +68,8 @@ available, otherwise through Gradle on `PATH`. Gradle evaluates build scripts
 while doing this, so model discovery runs only in trusted workspaces. Disable
 `gradleDslAssistant.autoSync` to opt out. Automatic refreshes run silently in
 the background; use **Gradle DSL Assistant: Refresh Gradle Project Model** for
-a visible progress indicator and completion message. The **Gradle DSL
-Assistant** output channel reports model and Maven search errors.
+a progress indicator in the status bar and a completion message. The
+**Gradle DSL Assistant** output channel reports model and Maven search errors.
 
 ## Development
 
