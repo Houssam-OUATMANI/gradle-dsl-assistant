@@ -173,19 +173,32 @@ export function activate(context: vscode.ExtensionContext): void {
       const timer = setTimeout(() => {
         mavenSuggestionTimers.delete(key);
         const activeEditor = vscode.window.activeTextEditor;
-        if (
-          activeEditor?.document.uri.toString() === key &&
-          parseDependencyQuery(
-            activeEditor.document.getText(
-              new vscode.Range(
-                new vscode.Position(0, 0),
-                activeEditor.selection.active,
-              ),
-            ),
-          )
-        ) {
-          void vscode.commands.executeCommand("editor.action.triggerSuggest");
+        if (activeEditor?.document.uri.toString() !== key) {
+          return;
         }
+
+        const query = parseDependencyQuery(
+          activeEditor.document.getText(
+            new vscode.Range(
+              new vscode.Position(0, 0),
+              activeEditor.selection.active,
+            ),
+          ),
+        );
+        if (!query) {
+          return;
+        }
+
+        loadMavenSuggestions(query, activeEditor.document.uri);
+        void vscode.commands
+          .executeCommand("editor.action.triggerSuggest")
+          .then(undefined, (error: unknown) => {
+            outputChannel?.appendLine(
+              `Could not show Maven suggestions: ${
+                error instanceof Error ? error.message : "Unknown error"
+              }`,
+            );
+          });
       }, MAVEN_SUGGESTION_DEBOUNCE_MS);
       mavenSuggestionTimers.set(key, timer);
     },

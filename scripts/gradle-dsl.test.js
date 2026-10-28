@@ -170,6 +170,15 @@ test("searches dependencies only for coordinates in a dependencies block", () =>
   );
   assert.deepEqual(
     parseDependencyQuery(
+      "dependencies {\n    implementation 'org.swisspush.gateleen:",
+    ),
+    {
+      groupPrefix: "org.swisspush.gateleen",
+      coordinatePrefix: "org.swisspush.gateleen:",
+    },
+  );
+  assert.deepEqual(
+    parseDependencyQuery(
       "dependencies {\n    implementation 'org.springframework.boot:spring-boot",
     ),
     {
@@ -187,8 +196,10 @@ test("searches dependencies only for coordinates in a dependencies block", () =>
 test("deduplicates Maven requests and caches results for non-blocking completions", async () => {
   const originalFetch = global.fetch;
   let fetchCount = 0;
-  global.fetch = async () => {
+  let requestedQuery;
+  global.fetch = async (url) => {
     fetchCount += 1;
+    requestedQuery = new URL(url).searchParams.get("q");
     return {
       ok: true,
       json: async () => ({
@@ -222,9 +233,48 @@ test("deduplicates Maven requests and caches results for non-blocking completion
     assert.deepEqual(await firstSearch, expected);
     assert.deepEqual(await secondSearch, expected);
     assert.deepEqual(getCachedMavenSuggestions(query, 30), expected);
+    assert.equal(requestedQuery, "g:org.example AND a:sample*");
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+test("suggests Maven artifacts immediately after an exact group coordinate", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: [],
+    taskTypes: {},
+    configurations: ["runtimeClasspath", "testCompileClasspath"],
+    dependencies: [],
+    extensions: [],
+  };
+  const query = parseDependencyQuery(
+    "dependencies {\n    implementation 'org.swisspush.gateleen:",
+  );
+  assert.ok(query);
+  const suggestions = getGradleCompletions(
+    "dependencies {\n    implementation 'org.swisspush.gateleen:",
+    project,
+    [
+      {
+        group: "org.swisspush.gateleen",
+        artifact: "gateleen-core",
+        latestVersion: "1.0.0",
+        packaging: "jar",
+      },
+    ],
+  );
+  assert.ok(
+    suggestions.some((item) => item.label === "org.swisspush.gateleen:gateleen-core"),
+  );
+  assert.ok(
+    suggestions.every(
+      (item) =>
+        item.label !== "runtimeClasspath" &&
+        item.label !== "testCompileClasspath",
+    ),
+  );
 });
 
 test("suggests installed plugin IDs in the plugins block", () => {

@@ -400,10 +400,14 @@ export function getGradleCompletions(
   }
 
   if (activeBlock === "dependencies") {
-    results.push(
-      ...[...new Set([...COMMON_CONFIGURATIONS, ...(project?.configurations ?? [])])]
-        .map((name) => completion(name, "Gradle dependency configuration", "method")),
-    );
+    const editingDependencyCoordinate =
+      /^\s*[A-Za-z][\w-]*\s*\(?\s*['"][^'"]*:[^'"]*$/.test(currentLine);
+    if (!editingDependencyCoordinate) {
+      results.push(
+        ...[...new Set([...COMMON_CONFIGURATIONS, ...(project?.configurations ?? [])])]
+          .map((name) => completion(name, "Gradle dependency configuration", "method")),
+      );
+    }
     if (/^\s*[A-Za-z][\w-]*\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
       const coordinatePrefix = currentLine.match(/['"]([^'"]*)$/)?.[1] ?? "";
       if (!coordinatePrefix.includes(":")) {

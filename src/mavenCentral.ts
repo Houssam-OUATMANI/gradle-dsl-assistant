@@ -42,10 +42,14 @@ export function parseDependencyQuery(
   }
   const groupPrefix = coordinate.slice(0, colonIndex);
   const artifactPrefix = coordinate.slice(colonIndex + 1).split(":")[0];
-  if (groupPrefix.length < 3 || artifactPrefix.length < 2) {
+  if (groupPrefix.length < 3 || (artifactPrefix && artifactPrefix.length < 2)) {
     return undefined;
   }
-  return { groupPrefix, artifactPrefix, coordinatePrefix: coordinate };
+  return {
+    groupPrefix,
+    ...(artifactPrefix ? { artifactPrefix } : {}),
+    coordinatePrefix: coordinate,
+  };
 }
 
 export async function searchMavenCentral(
@@ -90,9 +94,10 @@ async function fetchMavenArtifacts(
   query: { groupPrefix: string; artifactPrefix?: string },
   limit: number,
 ): Promise<MavenArtifact[]> {
+  const exactGroup = escapeSolrValue(query.groupPrefix);
   const solrQuery = query.artifactPrefix
-    ? `g:${escapeSolrPrefix(query.groupPrefix)} AND a:${escapeSolrPrefix(query.artifactPrefix)}`
-    : `g:${escapeSolrPrefix(query.groupPrefix)}`;
+    ? `g:${exactGroup} AND a:${escapeSolrPrefix(query.artifactPrefix)}`
+    : `g:${exactGroup}`;
   const url = new URL("https://search.maven.org/solrsearch/select");
   url.searchParams.set("q", solrQuery);
   url.searchParams.set("rows", String(limit));
@@ -146,7 +151,11 @@ function getSearchKey(
 }
 
 function escapeSolrPrefix(value: string): string {
-  return `${value.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, "\\$&")}*`;
+  return `${escapeSolrValue(value)}*`;
+}
+
+function escapeSolrValue(value: string): string {
+  return value.replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, "\\$&");
 }
 
 function isInsideDependenciesBlock(text: string): boolean {
