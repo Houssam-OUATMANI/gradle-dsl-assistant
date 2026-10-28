@@ -10,6 +10,19 @@ const GRADLE_INIT_SCRIPT = `gradle.projectsEvaluated {
 
     gradle.rootProject.allprojects.each { project ->
         def dependencies = new LinkedHashSet<String>()
+        def versionCatalogs = [:]
+        def catalogExtension = project.extensions.findByName('versionCatalogs')
+        if (catalogExtension) {
+            catalogExtension.catalogNames.each { catalogName ->
+                def catalog = catalogExtension.named(catalogName)
+                versionCatalogs[catalogName] = [
+                    libraries: catalog.libraryAliases.sort(),
+                    plugins: catalog.pluginAliases.sort(),
+                    bundles: catalog.bundleAliases.sort(),
+                    versions: catalog.versionAliases.sort()
+                ]
+            }
+        }
         project.configurations.each { configuration ->
             configuration.dependencies.each { dependency ->
                 if (dependency.group && dependency.name) {
@@ -46,6 +59,7 @@ const GRADLE_INIT_SCRIPT = `gradle.projectsEvaluated {
             },
             configurations: project.configurations.names.sort(),
             dependencies: dependencies.sort(),
+            versionCatalogs: versionCatalogs,
             extensions: project.extensions.extensionsSchema.elements.collect { it.name }.sort()
         ])
     }
@@ -67,7 +81,15 @@ export interface GradleProjectModel {
   taskTypeHierarchy?: Record<string, string[]>;
   configurations: string[];
   dependencies: string[];
+  versionCatalogs?: Record<string, GradleVersionCatalog>;
   extensions: string[];
+}
+
+export interface GradleVersionCatalog {
+  libraries: string[];
+  plugins: string[];
+  bundles: string[];
+  versions: string[];
 }
 
 export interface GradleProjectModelResult {
@@ -141,7 +163,32 @@ function isGradleProjectModel(value: unknown): value is GradleProjectModel {
       isStringArrayRecord(project.taskTypeHierarchy)) &&
     isStringArray(project.configurations) &&
     isStringArray(project.dependencies) &&
+    (project.versionCatalogs === undefined ||
+      isVersionCatalogRecord(project.versionCatalogs)) &&
     isStringArray(project.extensions)
+  );
+}
+
+function isVersionCatalogRecord(
+  value: unknown,
+): value is Record<string, GradleVersionCatalog> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every(
+      (catalog) =>
+        typeof catalog === "object" &&
+        catalog !== null &&
+        "libraries" in catalog &&
+        isStringArray(catalog.libraries) &&
+        "plugins" in catalog &&
+        isStringArray(catalog.plugins) &&
+        "bundles" in catalog &&
+        isStringArray(catalog.bundles) &&
+        "versions" in catalog &&
+        isStringArray(catalog.versions),
+    )
   );
 }
 

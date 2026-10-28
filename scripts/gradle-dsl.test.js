@@ -102,6 +102,14 @@ test("validates the Gradle DSL project model response", () => {
             },
             configurations: ["implementation", "runtimeOnly"],
             dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
+            versionCatalogs: {
+              libs: {
+                libraries: ["spring-boot-starter"],
+                plugins: ["spring-boot"],
+                bundles: ["testing"],
+                versions: ["spring-boot"],
+              },
+            },
             extensions: ["java", "application"],
           },
         ],
@@ -121,6 +129,14 @@ test("validates the Gradle DSL project model response", () => {
           },
           configurations: ["implementation", "runtimeOnly"],
           dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
+          versionCatalogs: {
+            libs: {
+              libraries: ["spring-boot-starter"],
+              plugins: ["spring-boot"],
+              bundles: ["testing"],
+              versions: ["spring-boot"],
+            },
+          },
           extensions: ["java", "application"],
         },
       ],
@@ -465,6 +481,49 @@ test("uses registered custom task names to find their inherited Gradle APIs", ()
   );
   assert.ok(groovy.some((item) => item.label === "archiveFile"));
   assert.ok(kotlin.some((item) => item.label === "archiveFile"));
+});
+
+test("suggests version catalog library and plugin aliases as Gradle accessors", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: [],
+    taskTypes: {},
+    configurations: [],
+    dependencies: [],
+    versionCatalogs: {
+      libs: {
+        libraries: ["spring-boot-starter-web", "junit-jupiter"],
+        plugins: ["spring-boot"],
+        bundles: ["testing"],
+        versions: ["spring-boot"],
+      },
+      tools: {
+        libraries: ["kotlin-stdlib"],
+        plugins: ["spotless"],
+        bundles: [],
+        versions: [],
+      },
+    },
+    extensions: [],
+  };
+  const libraryAliases = getGradleCompletions(
+    "dependencies {\n    implementation(libs.spring",
+    project,
+  );
+  const pluginAliases = getGradleCompletions(
+    "plugins {\n    alias(libs.plugins.spring",
+    project,
+  );
+  const customCatalog = getGradleCompletions(
+    "dependencies {\n    implementation(tools.kotlin",
+    project,
+  );
+  assert.ok(
+    libraryAliases.some((item) => item.label === "libs.spring.boot.starter.web"),
+  );
+  assert.ok(pluginAliases.some((item) => item.label === "libs.plugins.spring.boot"));
+  assert.ok(customCatalog.some((item) => item.label === "tools.kotlin.stdlib"));
 });
 
 test("keeps tasks receiver outside the method completion replacement range", () => {

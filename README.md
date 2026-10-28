@@ -6,9 +6,11 @@ Gradle DSL Assistant adds context-aware completions to Groovy and Kotlin Gradle
 build scripts (`build.gradle` and `build.gradle.kts`), plus automatic
 dependency suggestions from Maven Central.
 
-It complements rather than replaces existing Groovy and Kotlin language
-extensions: it does not register either language or start another language
-server.
+It complements rather than replaces [Gradle for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-gradle)
+and existing Groovy and Kotlin language extensions. Gradle for Java already
+provides Gradle task and dependency views, task execution, and Gradle file error
+reporting; this extension focuses on additional project-aware DSL and version
+catalog completions without adding a duplicate task panel or language server.
 
 **Repository:** [github.com/Houssam-OUATMANI/gradle-dsl-assistant](https://github.com/Houssam-OUATMANI/gradle-dsl-assistant)
 
@@ -26,6 +28,9 @@ server.
 - Project-specific task names, dependency configurations and declared
   dependencies, applied extension names and existing task types from the
   evaluated Gradle project model.
+- Library, plugin, bundle and version aliases from the project's Gradle
+  version catalogs, completed using their generated Gradle accessor names
+  (for example `libs.spring.boot.starter`).
 - Context detection ignores braces in ordinary quoted strings and comments.
 - Maven Central artifact search while entering a dependency coordinate, for
   example `implementation 'org.springframework.boot:spring-boot'`.
@@ -45,24 +50,26 @@ catalogs, platforms and BOMs can continue to manage versions. Disable
 
 ## Requirements and safety
 
-Use existing Groovy and Kotlin language extensions for syntax highlighting,
-diagnostics, hover and navigation. This extension contributes Gradle DSL
-completion for `.gradle` and `.gradle.kts` files.
+Use Gradle for Java for Gradle project management, task execution and its
+Gradle-file error reporting, and existing Groovy and Kotlin language extensions
+for language support such as syntax highlighting, hover and navigation. This
+extension contributes additional Gradle DSL and version catalog completion for
+`.gradle` and `.gradle.kts` files.
 
 Gradle plugins can add arbitrary project-specific DSL blocks and task types.
-The extension completes the Gradle core DSL and the project model it can
-discover; plugin-specific APIs not represented by that model are not guaranteed
-to have completions. This is a completion provider, not a replacement for
-Gradle's Kotlin/Groovy compilers or a full language server, so it does not
-currently provide comprehensive diagnostics, refactoring or semantic
-navigation.
+The extension completes the Gradle core DSL, project model and version
+catalogs it can discover; plugin-specific APIs not represented by that model
+are not guaranteed to have completions. It is not a replacement for Gradle's
+Kotlin/Groovy compilers or a full language server, and does not add its own
+diagnostics, refactoring or semantic navigation.
 
 The project model is refreshed using `help` through the Gradle Wrapper when
 available, otherwise through Gradle on `PATH`. Gradle evaluates build scripts
 while doing this, so model discovery runs only in trusted workspaces. Disable
-`gradleDslAssistant.autoSync` to opt out, or run **Gradle DSL Assistant:
-Refresh Gradle Project Model** manually. The **Gradle DSL Assistant** output
-channel reports model and Maven search errors.
+`gradleDslAssistant.autoSync` to opt out. Automatic refreshes run silently in
+the background; use **Gradle DSL Assistant: Refresh Gradle Project Model** for
+a visible progress indicator and completion message. The **Gradle DSL
+Assistant** output channel reports model and Maven search errors.
 
 ## Development
 

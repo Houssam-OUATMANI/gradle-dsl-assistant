@@ -1,4 +1,4 @@
-import { GradleProjectModel } from "./gradleModel";
+import { GradleProjectModel, GradleVersionCatalog } from "./gradleModel";
 import { MavenArtifact } from "./mavenCentral";
 
 export interface GradleCompletion {
@@ -488,6 +488,15 @@ export function getGradleCompletions(
     );
   }
 
+  const catalogPrefix = currentLine.match(
+    /(?:\balias\s*\(\s*)?([\w.-]+)$/,
+  )?.[1];
+  if (catalogPrefix && project?.versionCatalogs) {
+    results.push(
+      ...getVersionCatalogCompletions(catalogPrefix, project.versionCatalogs),
+    );
+  }
+
   if (activeBlock === "sourceSets" && project) {
     results.push(
       ...project.configurations
@@ -501,6 +510,55 @@ export function getGradleCompletions(
     unique.set(`${result.label}\0${result.detail}`, result);
   }
   return [...unique.values()];
+}
+
+function getVersionCatalogCompletions(
+  prefix: string,
+  catalogs: Record<string, GradleVersionCatalog>,
+): GradleCompletion[] {
+  const results: GradleCompletion[] = [];
+  for (const [catalogName, catalog] of Object.entries(catalogs)) {
+    const catalogPrefix = `${catalogName}.`;
+    if (!prefix.startsWith(catalogPrefix)) {
+      continue;
+    }
+
+    const remainingPrefix = prefix.slice(catalogPrefix.length);
+    const accessorGroup = remainingPrefix.split(".")[0];
+    const aliasType =
+      accessorGroup === "plugins"
+        ? "plugins"
+        : accessorGroup === "versions"
+          ? "versions"
+          : accessorGroup === "bundles"
+            ? "bundles"
+            : "libraries";
+    const aliasPrefix =
+      aliasType === "libraries"
+        ? remainingPrefix
+        : remainingPrefix.slice(accessorGroup.length + 1);
+    const accessorPrefix =
+      aliasType === "libraries"
+        ? catalogPrefix
+        : `${catalogPrefix}${accessorGroup}.`;
+
+    results.push(
+      ...catalog[aliasType]
+        .map((alias) => ({
+          alias,
+          accessor: alias.replace(/[-_.]/g, "."),
+        }))
+        .filter(({ accessor }) => accessor.startsWith(aliasPrefix))
+        .map(({ alias, accessor }) =>
+          completion(
+            `${accessorPrefix}${accessor}`,
+            `Version catalog ${catalogName} ${aliasType} alias: ${alias}`,
+            "module",
+          ),
+        ),
+    );
+  }
+  return results;
 }
 
 export function getGradleCompletionReplacementStart(

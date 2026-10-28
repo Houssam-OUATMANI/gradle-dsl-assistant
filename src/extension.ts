@@ -125,7 +125,7 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
   const buildFileWatcher = vscode.workspace.createFileSystemWatcher(
-    "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,gradle.properties,gradle-wrapper.properties}",
+    "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,gradle.properties,gradle-wrapper.properties,*.versions.toml}",
   );
   const fileListeners = [
     buildFileWatcher.onDidChange((uri) => scheduleGradleRefresh(uri)),
@@ -341,42 +341,45 @@ async function refreshGradleModel(
   const timeoutMs = vscode.workspace
     .getConfiguration("gradleDslAssistant", workspaceFolder.uri)
     .get<number>("syncTimeout", 120000);
-  const task = vscode.window.withProgress(
-    {
-      location: vscode.ProgressLocation.Notification,
-      title: "Refreshing Gradle DSL model",
-      cancellable: false,
-    },
-    async () => {
-      try {
-        const result = await discoverGradleProjectModel(
-          projectRoot,
-          timeoutMs,
-        );
-        projectModels.set(normalizePath(projectRoot), result.projects);
-        for (const warning of result.warnings) {
-          outputChannel?.appendLine(`Gradle warning: ${warning}`);
-        }
-        outputChannel?.appendLine(
-          `Gradle DSL model loaded: ${result.projects.length} projects at ${projectRoot}`,
-        );
-        if (notifyUser) {
-          vscode.window.showInformationMessage(
-            `Gradle DSL model refreshed for ${result.projects.length} project(s).`,
-          );
-        }
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : "Unknown Gradle error";
-        outputChannel?.appendLine(message);
-        if (notifyUser) {
-          vscode.window.showErrorMessage(
-            "Could not refresh the Gradle DSL model. See the Gradle DSL output for details.",
-          );
-        }
+  const refresh = async (): Promise<void> => {
+    try {
+      const result = await discoverGradleProjectModel(
+        projectRoot,
+        timeoutMs,
+      );
+      projectModels.set(normalizePath(projectRoot), result.projects);
+      for (const warning of result.warnings) {
+        outputChannel?.appendLine(`Gradle warning: ${warning}`);
       }
-    },
-  );
+      outputChannel?.appendLine(
+        `Gradle DSL model loaded: ${result.projects.length} projects at ${projectRoot}`,
+      );
+      if (notifyUser) {
+        vscode.window.showInformationMessage(
+          `Gradle DSL model refreshed for ${result.projects.length} project(s).`,
+        );
+      }
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unknown Gradle error";
+      outputChannel?.appendLine(message);
+      if (notifyUser) {
+        vscode.window.showErrorMessage(
+          "Could not refresh the Gradle DSL model. See the Gradle DSL output for details.",
+        );
+      }
+    }
+  };
+  const task = notifyUser
+    ? vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: "Refreshing Gradle DSL model",
+          cancellable: false,
+        },
+        refresh,
+      )
+    : refresh();
   syncInProgress = Promise.resolve(task).finally(() => {
     syncInProgress = undefined;
   });
