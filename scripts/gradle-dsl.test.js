@@ -13,7 +13,11 @@ const {
   getGradleCompletions,
   isGradleBuildScript,
 } = require("../out/gradleCompletions.js");
-const { parseDependencyQuery } = require("../out/mavenCentral.js");
+const {
+  getCachedMavenSuggestions,
+  parseDependencyQuery,
+  searchMavenCentral,
+} = require("../out/mavenCentral.js");
 
 test("does not claim the Groovy language or contribute a Groovy server", () => {
   assert.equal(manifest.contributes.languages, undefined);
@@ -92,6 +96,10 @@ test("validates the Gradle DSL project model response", () => {
             name: "sample",
             tasks: ["build", "bootJar"],
             taskTypes: { build: "DefaultTask", bootJar: "BootJar" },
+            taskTypeHierarchy: {
+              build: ["DefaultTask", "Task"],
+              bootJar: ["BootJar", "Jar", "AbstractArchiveTask", "DefaultTask", "Task"],
+            },
             configurations: ["implementation", "runtimeOnly"],
             dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
             extensions: ["java", "application"],
@@ -107,6 +115,10 @@ test("validates the Gradle DSL project model response", () => {
           name: "sample",
           tasks: ["build", "bootJar"],
           taskTypes: { build: "DefaultTask", bootJar: "BootJar" },
+          taskTypeHierarchy: {
+            build: ["DefaultTask", "Task"],
+            bootJar: ["BootJar", "Jar", "AbstractArchiveTask", "DefaultTask", "Task"],
+          },
           configurations: ["implementation", "runtimeOnly"],
           dependencies: ["org.springframework.boot:spring-boot-starter-web:4.1.1"],
           extensions: ["java", "application"],
@@ -154,6 +166,49 @@ test("searches dependencies only for coordinates in a dependencies block", () =>
     parseDependencyQuery("group = 'org.springframework.boot'"),
     undefined,
   );
+});
+
+test("deduplicates Maven requests and caches results for non-blocking completions", async () => {
+  const originalFetch = global.fetch;
+  let fetchCount = 0;
+  global.fetch = async () => {
+    fetchCount += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        response: {
+          docs: [
+            {
+              g: "org.example",
+              a: "sample-library",
+              latestVersion: "1.2.3",
+              p: "jar",
+            },
+          ],
+        },
+      }),
+    };
+  };
+  const query = { groupPrefix: "org.example", artifactPrefix: "sample" };
+  try {
+    assert.deepEqual(getCachedMavenSuggestions(query, 30), []);
+    const firstSearch = searchMavenCentral(query, 30);
+    const secondSearch = searchMavenCentral(query, 30);
+    assert.equal(fetchCount, 1);
+    const expected = [
+      {
+        group: "org.example",
+        artifact: "sample-library",
+        latestVersion: "1.2.3",
+        packaging: "jar",
+      },
+    ];
+    assert.deepEqual(await firstSearch, expected);
+    assert.deepEqual(await secondSearch, expected);
+    assert.deepEqual(getCachedMavenSuggestions(query, 30), expected);
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test("suggests installed plugin IDs in the plugins block", () => {
@@ -329,6 +384,87 @@ test("uses the Gradle model for applied extensions and existing task types", () 
   );
   assert.ok(extensions.some((item) => item.label === "java"));
   assert.ok(taskActions.some((item) => item.label === "from"));
+});
+
+test("suggests project task names in task dependencies and ordering rules", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: ["compileJava", "verify"],
+    taskTypes: { compileJava: "JavaCompile", verify: "DefaultTask" },
+    configurations: [],
+    dependencies: [],
+    extensions: [],
+  };
+  for (const expression of [
+    "dependsOn 'comp",
+    "mustRunAfter('comp",
+    "shouldRunAfter 'comp",
+    "finalizedBy('comp",
+  ]) {
+    const suggestions = getGradleCompletions(
+      `tasks.named('verify') {\n    ${expression}`,
+      project,
+    );
+    assert.ok(
+      suggestions.some((item) => item.label === "compileJava"),
+      expression,
+    );
+  }
+});
+
+test("inherits task API completions from known Gradle superclasses", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: ["bootJar"],
+    taskTypes: { bootJar: "BootJar" },
+    taskTypeHierarchy: {
+      bootJar: ["BootJar", "Jar", "AbstractArchiveTask", "DefaultTask", "Task"],
+    },
+    configurations: [],
+    dependencies: [],
+    extensions: [],
+  };
+  const suggestions = getGradleCompletions(
+    "tasks.named('bootJar') {\n    preserveFile",
+    project,
+  );
+  assert.ok(suggestions.some((item) => item.label === "preserveFileTimestamps"));
+  assert.ok(suggestions.some((item) => item.label === "archiveFile"));
+});
+
+test("uses registered custom task names to find their inherited Gradle APIs", () => {
+  const project = {
+    path: ":",
+    name: "sample",
+    tasks: ["customArchive"],
+    taskTypes: { customArchive: "CustomArchive" },
+    taskTypeHierarchy: {
+      customArchive: [
+        "CustomArchive",
+        "Jar",
+        "AbstractArchiveTask",
+        "AbstractCopyTask",
+        "ConventionTask",
+        "DefaultTask",
+        "Task",
+      ],
+    },
+    configurations: [],
+    dependencies: [],
+    extensions: [],
+  };
+  const groovy = getGradleCompletions(
+    "tasks.register('customArchive', CustomArchive) {\n    archiveF",
+    project,
+  );
+  const kotlin = getGradleCompletions(
+    'tasks.register<CustomArchive>("customArchive") {\n    archiveF',
+    project,
+  );
+  assert.ok(groovy.some((item) => item.label === "archiveFile"));
+  assert.ok(kotlin.some((item) => item.label === "archiveFile"));
 });
 
 test("keeps tasks receiver outside the method completion replacement range", () => {

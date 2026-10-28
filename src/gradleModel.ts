@@ -32,6 +32,18 @@ const GRADLE_INIT_SCRIPT = `gradle.projectsEvaluated {
                 }
                 [(task.name): taskType.simpleName]
             },
+            taskTypeHierarchy: project.tasks.collectEntries { task ->
+                def taskType = task.class
+                while (taskType.simpleName.endsWith('_Decorated') && taskType.superclass) {
+                    taskType = taskType.superclass
+                }
+                def hierarchy = []
+                while (taskType && taskType != Object) {
+                    hierarchy.add(taskType.simpleName)
+                    taskType = taskType.superclass
+                }
+                [(task.name): hierarchy]
+            },
             configurations: project.configurations.names.sort(),
             dependencies: dependencies.sort(),
             extensions: project.extensions.extensionsSchema.elements.collect { it.name }.sort()
@@ -52,6 +64,7 @@ export interface GradleProjectModel {
   name: string;
   tasks: string[];
   taskTypes: Record<string, string>;
+  taskTypeHierarchy?: Record<string, string[]>;
   configurations: string[];
   dependencies: string[];
   extensions: string[];
@@ -124,6 +137,8 @@ function isGradleProjectModel(value: unknown): value is GradleProjectModel {
     typeof project.name === "string" &&
     isStringArray(project.tasks) &&
     isStringRecord(project.taskTypes) &&
+    (project.taskTypeHierarchy === undefined ||
+      isStringArrayRecord(project.taskTypeHierarchy)) &&
     isStringArray(project.configurations) &&
     isStringArray(project.dependencies) &&
     isStringArray(project.extensions)
@@ -141,6 +156,15 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isStringArrayRecord(value: unknown): value is Record<string, string[]> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every(isStringArray)
+  );
 }
 
 export async function discoverGradleProjectModel(

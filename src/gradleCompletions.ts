@@ -251,6 +251,17 @@ const TASK_ENTRIES: Entry[] = [
 ];
 
 const TASK_TYPE_ENTRIES: Record<string, Entry[]> = {
+  AbstractArchiveTask: [
+    ["archiveBaseName", "Set the archive base name.", "property"],
+    ["archiveVersion", "Set the archive version.", "property"],
+    ["archiveClassifier", "Set the archive classifier.", "property"],
+    ["archiveExtension", "Set the archive extension.", "property"],
+    ["archiveFileName", "Set the archive file name.", "property"],
+    ["destinationDirectory", "Set the archive output directory.", "property"],
+    ["archiveFile", "Access the archive output file.", "property"],
+    ["preserveFileTimestamps", "Preserve timestamps in the archive.", "property"],
+    ["reproducibleFileOrder", "Use a reproducible archive entry order.", "property"],
+  ],
   Copy: [
     ["from", "Add source files to copy.", "method"],
     ["into", "Set the destination directory.", "method"],
@@ -435,13 +446,33 @@ export function getGradleCompletions(
     );
   }
 
+  if (
+    /\b(?:dependsOn|mustRunAfter|shouldRunAfter|finalizedBy)\s*(?:\(\s*)?['"][^'"]*$/.test(
+      currentLine,
+    )
+  ) {
+    results.push(
+      ...(project?.tasks ?? []).map((task) =>
+        completion(task, "Task in this Gradle project", "value"),
+      ),
+    );
+  }
+
   if (isInsideTaskConfiguration(textBeforeCursor)) {
     results.push(...toCompletions(TASK_ENTRIES));
     const taskType =
       getRegisteredTaskType(textBeforeCursor) ??
       getConfiguredTaskType(textBeforeCursor, project);
-    if (taskType && TASK_TYPE_ENTRIES[taskType]) {
-      results.push(...toCompletions(TASK_TYPE_ENTRIES[taskType]));
+    const taskName = getConfiguredTaskName(textBeforeCursor);
+    const taskTypes = taskName
+      ? project?.taskTypeHierarchy?.[taskName] ?? (taskType ? [taskType] : [])
+      : taskType
+        ? [taskType]
+        : [];
+    for (const type of taskTypes) {
+      if (TASK_TYPE_ENTRIES[type]) {
+        results.push(...toCompletions(TASK_TYPE_ENTRIES[type]));
+      }
     }
   }
 
@@ -612,12 +643,17 @@ function getConfiguredTaskType(
   text: string,
   project?: GradleProjectModel,
 ): string | undefined {
+  const taskName = getConfiguredTaskName(text);
+  return taskName ? project?.taskTypes[taskName] : undefined;
+}
+
+function getConfiguredTaskName(text: string): string {
   const expression =
-    /\btasks\.(?:named|getByName)\s*(?:<[^>]+>)?\s*\(\s*['"]([^'"]+)['"]/g;
+    /\btasks\.(?:named|register|create|getByName)\s*(?:<[^>]+>)?\s*\(\s*['"]([^'"]+)['"]/g;
   let match: RegExpExecArray | null;
   let taskName: string | undefined;
   while ((match = expression.exec(text)) !== null) {
     taskName = match[1];
   }
-  return taskName ? project?.taskTypes[taskName] : undefined;
+  return taskName ?? "";
 }

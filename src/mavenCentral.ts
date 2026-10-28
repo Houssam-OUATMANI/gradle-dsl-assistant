@@ -12,6 +12,7 @@ interface MavenSearchResponse {
 }
 
 const searchCache = new Map<string, MavenArtifact[]>();
+const searchesInProgress = new Map<string, Promise<MavenArtifact[]>>();
 const CACHE_LIMIT = 100;
 const REQUEST_TIMEOUT_MS = 4000;
 
@@ -50,14 +51,45 @@ export function parseDependencyQuery(
 export async function searchMavenCentral(
   query: { groupPrefix: string; artifactPrefix?: string },
   limit: number,
-  signal?: AbortSignal,
 ): Promise<MavenArtifact[]> {
-  const key = `${query.groupPrefix}\0${query.artifactPrefix ?? ""}\0${limit}`;
+  const key = getSearchKey(query, limit);
   const cached = searchCache.get(key);
   if (cached) {
     return cached;
   }
+  const inProgress = searchesInProgress.get(key);
+  if (inProgress) {
+    return inProgress;
+  }
 
+  const search = fetchMavenArtifacts(query, limit);
+  searchesInProgress.set(key, search);
+  try {
+    const artifacts = await search;
+    if (searchCache.size >= CACHE_LIMIT) {
+      const oldestKey = searchCache.keys().next().value;
+      if (oldestKey) {
+        searchCache.delete(oldestKey);
+      }
+    }
+    searchCache.set(key, artifacts);
+    return artifacts;
+  } finally {
+    searchesInProgress.delete(key);
+  }
+}
+
+export function getCachedMavenSuggestions(
+  query: { groupPrefix: string; artifactPrefix?: string },
+  limit: number,
+): MavenArtifact[] {
+  return searchCache.get(getSearchKey(query, limit)) ?? [];
+}
+
+async function fetchMavenArtifacts(
+  query: { groupPrefix: string; artifactPrefix?: string },
+  limit: number,
+): Promise<MavenArtifact[]> {
   const solrQuery = query.artifactPrefix
     ? `g:${escapeSolrPrefix(query.groupPrefix)} AND a:${escapeSolrPrefix(query.artifactPrefix)}`
     : `g:${escapeSolrPrefix(query.groupPrefix)}`;
@@ -66,13 +98,9 @@ export async function searchMavenCentral(
   url.searchParams.set("rows", String(limit));
   url.searchParams.set("wt", "json");
 
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  const requestSignal = signal
-    ? AbortSignal.any([signal, timeout])
-    : timeout;
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
-    signal: requestSignal,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!response.ok) {
     throw new Error(
@@ -107,14 +135,14 @@ export async function searchMavenCentral(
     ];
   });
 
-  if (searchCache.size >= CACHE_LIMIT) {
-    const oldestKey = searchCache.keys().next().value;
-    if (oldestKey) {
-      searchCache.delete(oldestKey);
-    }
-  }
-  searchCache.set(key, artifacts);
   return artifacts;
+}
+
+function getSearchKey(
+  query: { groupPrefix: string; artifactPrefix?: string },
+  limit: number,
+): string {
+  return `${query.groupPrefix}\0${query.artifactPrefix ?? ""}\0${limit}`;
 }
 
 function escapeSolrPrefix(value: string): string {

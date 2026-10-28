@@ -10,13 +10,21 @@ import {
   getGradleCompletions,
   isGradleBuildScript,
 } from "./gradleCompletions";
-import { parseDependencyQuery, searchMavenCentral } from "./mavenCentral";
+import {
+  getCachedMavenSuggestions,
+  parseDependencyQuery,
+  searchMavenCentral,
+} from "./mavenCentral";
 
 let outputChannel: vscode.OutputChannel | undefined;
 let syncTimer: NodeJS.Timeout | undefined;
 let syncInProgress: Promise<void> | undefined;
 const projectModels = new Map<string, GradleProjectModel[]>();
 const mavenSuggestionTimers = new Map<string, NodeJS.Timeout>();
+const mavenRefreshes = new Map<
+  string,
+  { coordinatePrefix: string; request: Promise<void> }
+>();
 const MAVEN_SUGGESTION_DEBOUNCE_MS = 250;
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -43,16 +51,22 @@ export function activate(context: vscode.ExtensionContext): void {
         const project = projectRoot
           ? getProjectModel(projectRoot, path.dirname(document.uri.fsPath))
           : undefined;
-        const mavenArtifacts = await getMavenSuggestions(
-          textBeforeCursor,
-          document.uri,
-          token,
-        );
+        const dependencyQuery = parseDependencyQuery(textBeforeCursor);
         if (token.isCancellationRequested) {
           return [];
         }
+        const mavenArtifacts = dependencyQuery
+          ? getCachedMavenSuggestions(
+              dependencyQuery,
+              vscode.workspace
+                .getConfiguration("gradleDslAssistant", document.uri)
+                .get("mavenSearchLimit", 30),
+            )
+          : [];
+        if (dependencyQuery) {
+          loadMavenSuggestions(dependencyQuery, document.uri);
+        }
 
-        const dependencyQuery = parseDependencyQuery(textBeforeCursor);
         const currentLine = textBeforeCursor.slice(
           textBeforeCursor.lastIndexOf("\n") + 1,
         );
@@ -200,52 +214,68 @@ export async function deactivate(): Promise<void> {
     clearTimeout(timer);
   }
   mavenSuggestionTimers.clear();
+  mavenRefreshes.clear();
   await syncInProgress;
 }
 
-async function getMavenSuggestions(
-  textBeforeCursor: string,
+function loadMavenSuggestions(
+  query: NonNullable<ReturnType<typeof parseDependencyQuery>>,
   documentUri: vscode.Uri,
-  token: vscode.CancellationToken,
-) {
+): void {
   const configuration = vscode.workspace.getConfiguration(
     "gradleDslAssistant",
     documentUri,
   );
   if (!configuration.get("mavenSearch", true)) {
-    return [];
+    return;
   }
 
-  const query = parseDependencyQuery(textBeforeCursor);
-  if (!query) {
-    return [];
+  const documentKey = documentUri.toString();
+  const previous = mavenRefreshes.get(documentKey);
+  if (previous?.coordinatePrefix === query.coordinatePrefix) {
+    return;
   }
-  const cancellation = new AbortController();
-  const listener = token.onCancellationRequested(() => cancellation.abort());
-  try {
-    const artifacts = await searchMavenCentral(
-      query,
-      configuration.get("mavenSearchLimit", 30),
-      cancellation.signal,
-    );
-    if (!token.isCancellationRequested) {
+
+  const request = searchMavenCentral(
+    query,
+    configuration.get("mavenSearchLimit", 30),
+  )
+    .then((artifacts) => {
       outputChannel?.appendLine(
-        `Maven Central: ${artifacts.length} results for ${query.groupPrefix}${query.artifactPrefix ? `:${query.artifactPrefix}` : ""}`,
+        `Maven Central: ${artifacts.length} results for ${query.groupPrefix}:${query.artifactPrefix ?? ""}`,
       );
-      return artifacts;
-    }
-  } catch (error) {
-    if (!token.isCancellationRequested) {
+      const activeEditor = vscode.window.activeTextEditor;
+      if (
+        mavenRefreshes.get(documentKey)?.request === request &&
+        activeEditor?.document.uri.toString() === documentKey &&
+        parseDependencyQuery(
+          activeEditor.document.getText(
+            new vscode.Range(
+              new vscode.Position(0, 0),
+              activeEditor.selection.active,
+            ),
+          ),
+        )?.coordinatePrefix === query.coordinatePrefix
+      ) {
+        void vscode.commands.executeCommand("editor.action.triggerSuggest");
+      }
+    })
+    .catch((error: unknown) => {
       outputChannel?.appendLine(
         `Maven Central search failed: ${
           error instanceof Error ? error.message : "Unknown error"
         }`,
       );
-    }
-  } finally {
-    listener.dispose();
-  }
-  return [];
+    })
+    .finally(() => {
+      if (mavenRefreshes.get(documentKey)?.request === request) {
+        mavenRefreshes.delete(documentKey);
+      }
+    });
+  mavenRefreshes.set(documentKey, {
+    coordinatePrefix: query.coordinatePrefix,
+    request,
+  });
 }
 
 function scheduleGradleRefresh(sourceUri?: vscode.Uri): void {
