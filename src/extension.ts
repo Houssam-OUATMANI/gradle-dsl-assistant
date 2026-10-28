@@ -247,17 +247,17 @@ function loadMavenSuggestions(
       const activeEditor = vscode.window.activeTextEditor;
       if (
         mavenRefreshes.get(documentKey)?.request === request &&
-        activeEditor?.document.uri.toString() === documentKey &&
-        parseDependencyQuery(
-          activeEditor.document.getText(
-            new vscode.Range(
-              new vscode.Position(0, 0),
-              activeEditor.selection.active,
-            ),
-          ),
-        )?.coordinatePrefix === query.coordinatePrefix
+        isActiveMavenQuery(activeEditor, documentKey, query.coordinatePrefix)
       ) {
-        void vscode.commands.executeCommand("editor.action.triggerSuggest");
+        void refreshMavenCompletion(documentKey, query.coordinatePrefix).catch(
+          (error: unknown) => {
+            outputChannel?.appendLine(
+              `Could not refresh Maven suggestions: ${
+                error instanceof Error ? error.message : "Unknown error"
+              }`,
+            );
+          },
+        );
       }
     })
     .catch((error: unknown) => {
@@ -276,6 +276,40 @@ function loadMavenSuggestions(
     coordinatePrefix: query.coordinatePrefix,
     request,
   });
+}
+
+async function refreshMavenCompletion(
+  documentKey: string,
+  coordinatePrefix: string,
+): Promise<void> {
+  const editor = vscode.window.activeTextEditor;
+  if (!isActiveMavenQuery(editor, documentKey, coordinatePrefix)) {
+    return;
+  }
+
+  await vscode.commands.executeCommand("editor.action.hideSuggestWidget");
+  const currentEditor = vscode.window.activeTextEditor;
+  if (isActiveMavenQuery(currentEditor, documentKey, coordinatePrefix)) {
+    await vscode.commands.executeCommand("editor.action.triggerSuggest");
+  }
+}
+
+function isActiveMavenQuery(
+  editor: vscode.TextEditor | undefined,
+  documentKey: string,
+  coordinatePrefix: string,
+): editor is vscode.TextEditor {
+  return (
+    editor?.document.uri.toString() === documentKey &&
+    parseDependencyQuery(
+      editor.document.getText(
+        new vscode.Range(
+          new vscode.Position(0, 0),
+          editor.selection.active,
+        ),
+      ),
+    )?.coordinatePrefix === coordinatePrefix
+  );
 }
 
 function scheduleGradleRefresh(sourceUri?: vscode.Uri): void {
