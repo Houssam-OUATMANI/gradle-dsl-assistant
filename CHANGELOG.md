@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Instant curated suggestions of popular standard Java/Kotlin dependencies (Spring Boot, Guava, Jackson, SLF4J, Logback, Lombok, Apache Commons, JUnit Jupiter, Mockito, AssertJ, Kotlinx Coroutines, Reactor) as soon as quotes are opened (`implementation ''`).
   - Live keyword search across Maven Central without requiring colons (e.g. `implementation 'spring'`, `implementation 'guava'`).
 - **Maven Central Version Autocompletion**:
-  - Saisir un second deux-points (`group:artifact:`) interroge l'index Maven Central (`core=gav`) et propose la complétion des versions réelles disponibles.
+    - Enter a second colon (`group:artifact:`) to query the Maven Central index (`core=gav`) and suggest completions for actual available versions.
 - **Rich Hover Documentation (IntelliSense)**:
   - Official documentation tooltips on hover for core Gradle blocks (`plugins`, `dependencies`, `repositories`, `tasks`, `java`, `sourceSets`, `publishing`, `toolchain`) and methods with dual Groovy / Kotlin signatures.
   - Project task hovers displaying real runtime types, superclass inheritance chains (e.g. `Jar` → `AbstractArchiveTask` → `DefaultTask`), and origin paths.
@@ -50,3 +50,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Context-aware completions for standard Gradle build script blocks.
 - Maven Central group ID suggestions.
 - Workspace Trust integration for safe project model evaluation.
+
