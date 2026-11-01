@@ -152,11 +152,14 @@ test("validates the Gradle DSL project model response", () => {
 });
 
 test("searches dependencies only for coordinates in a dependencies block", () => {
-  assert.equal(
+  assert.deepEqual(
     parseDependencyQuery(
       "dependencies {\n    implementation 'org.springframework.boot",
     ),
-    undefined,
+    {
+      coordinatePrefix: "org.springframework.boot",
+      keyword: "org.springframework.boot",
+    },
   );
   assert.deepEqual(
     parseDependencyQuery(
@@ -587,4 +590,116 @@ test("keeps tasks receiver outside the method completion replacement range", () 
     ),
     16,
   );
+});
+
+test("suggests popular dependencies directly inside implementation quotes", () => {
+  const query = parseDependencyQuery("dependencies {\n    implementation '");
+  assert.ok(query);
+  assert.equal(query.coordinatePrefix, "");
+  assert.equal(query.keyword, "");
+
+  const cached = getCachedMavenSuggestions(query, 10);
+  assert.ok(cached.length > 0);
+  assert.ok(cached.some((item) => item.artifact === "spring-boot-starter"));
+  assert.ok(cached.some((item) => item.artifact === "guava"));
+
+  const completions = getGradleCompletions(
+    "dependencies {\n    implementation '",
+    undefined,
+    cached,
+    "groovy",
+  );
+  assert.ok(
+    completions.some(
+      (item) => item.label === "org.springframework.boot:spring-boot-starter",
+    ),
+  );
+  assert.ok(
+    completions.some((item) => item.label === "com.google.guava:guava"),
+  );
+});
+
+test("suggests artifact versions when typing group:artifact:", () => {
+  const query = parseDependencyQuery(
+    "dependencies {\n    implementation 'org.slf4j:slf4j-api:",
+  );
+  assert.ok(query);
+  assert.equal(query.isVersionQuery, true);
+  assert.equal(query.groupPrefix, "org.slf4j");
+  assert.equal(query.artifactPrefix, "slf4j-api");
+  assert.equal(query.versionPrefix, "");
+
+  const versions = [
+    {
+      group: "org.slf4j",
+      artifact: "slf4j-api",
+      latestVersion: "2.0.17",
+      packaging: "jar",
+    },
+    {
+      group: "org.slf4j",
+      artifact: "slf4j-api",
+      latestVersion: "2.0.16",
+      packaging: "jar",
+    },
+    {
+      group: "org.slf4j",
+      artifact: "slf4j-api",
+      latestVersion: "1.7.36",
+      packaging: "jar",
+    },
+  ];
+
+  const completions = getGradleCompletions(
+    "dependencies {\n    implementation 'org.slf4j:slf4j-api:",
+    undefined,
+    versions,
+    "groovy",
+  );
+
+  assert.ok(
+    completions.some(
+      (item) => item.label === "org.slf4j:slf4j-api:2.0.17",
+    ),
+  );
+  assert.ok(
+    completions.some(
+      (item) => item.label === "org.slf4j:slf4j-api:1.7.36",
+    ),
+  );
+  assert.ok(
+    completions.every((item) => item.detail.includes("Maven Central version")),
+  );
+});
+
+test("differentiates Kotlin and Groovy DSL completions", () => {
+  const kotlinCompletions = getGradleCompletions(
+    "dependencies {\n    ",
+    undefined,
+    [],
+    "kotlin",
+  );
+  const groovyCompletions = getGradleCompletions(
+    "dependencies {\n    ",
+    undefined,
+    [],
+    "groovy",
+  );
+
+  const kotlinImpl = kotlinCompletions.find((item) => item.label === "implementation");
+  const groovyImpl = groovyCompletions.find((item) => item.label === "implementation");
+
+  assert.ok(kotlinImpl);
+  assert.ok(groovyImpl);
+  assert.equal(kotlinImpl.insertText, 'implementation("$0")');
+  assert.equal(groovyImpl.insertText, "implementation '$0'");
+
+  const kotlinPlugins = getGradleCompletions(
+    "plugins {\n    ",
+    undefined,
+    [],
+    "kotlin",
+  );
+  assert.ok(kotlinPlugins.some((item) => item.label === 'kotlin("jvm")'));
+  assert.ok(kotlinPlugins.some((item) => item.label === 'kotlin("android")'));
 });

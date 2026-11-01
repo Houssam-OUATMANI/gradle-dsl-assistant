@@ -2,74 +2,38 @@
 
 ![Gradle DSL Assistant icon](icon.png)
 
-Gradle DSL Assistant adds context-aware completions to Groovy and Kotlin Gradle
-build scripts (`build.gradle` and `build.gradle.kts`), plus automatic
-dependency suggestions from Maven Central.
+Gradle DSL Assistant adds context-aware completions, rich hover documentation, definition navigation, and live Maven Central dependency search to Groovy and Kotlin Gradle build scripts (`build.gradle` and `build.gradle.kts`).
 
-It complements rather than replaces [Gradle for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-gradle)
-and existing Groovy and Kotlin language extensions. Gradle for Java already
-provides Gradle task and dependency views, task execution, and Gradle file error
-reporting; this extension focuses on additional project-aware DSL and version
-catalog completions without adding a duplicate task panel or language server.
+It complements rather than replaces [Gradle for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-gradle) and existing language extensions by focusing specifically on project-aware DSL completion, version catalogs, and dependency intelligence without running a heavyweight Language Server.
 
 **Repository:** [github.com/Houssam-OUATMANI/gradle-dsl-assistant](https://github.com/Houssam-OUATMANI/gradle-dsl-assistant)
 
-## Gradle DSL features
+## Features
 
-- Context-aware completion for the common Gradle project, settings, plugin,
-  repository, dependency, configuration, Java, application, publishing,
-  testing, source-set and task blocks in Groovy and Kotlin DSL.
-- Project methods and properties, plugin declarations, dependency helpers,
-  repository declarations, toolchains, publications, test suites and wrapper
-  configuration.
-- Task container APIs and project task names, plus common task actions and
-  type-specific APIs for `Copy`, `Sync`, `Jar`, `Test`, `JavaCompile`, `Exec`
-  and `Delete`.
-- Project-specific task names, dependency configurations and declared
-  dependencies, applied extension names and existing task types from the
-  evaluated Gradle project model.
-- Library, plugin, bundle and version aliases from the project's Gradle
-  version catalogs, completed using their generated Gradle accessor names
-  (for example `libs.spring.boot.starter`).
-- Context detection ignores braces in ordinary quoted strings and comments.
-- Maven Central artifact search while entering a dependency coordinate, for
-  example `implementation 'org.springframework.boot:spring-boot'`.
-- Common Maven group IDs are suggested for short prefixes such as `org.`; after
-  choosing a group, type `:` and an artifact prefix to narrow the search.
-- Maven Central search starts automatically after a short pause once at least
-  two artifact-prefix characters have been entered; no Ctrl+Space is needed.
-  Gradle completions are returned immediately; Maven results are added when the
-  background search completes. Group-only prefixes use local suggestions and
-  do not make broad network requests.
+### 1. Dialect-Aware DSL Completions (Groovy & Kotlin DSL)
+- **Groovy DSL (`build.gradle`)**: Idiomatic single-quoted strings, unparenthesized dependency calls (`implementation '...'`), plugin ID declarations (`id '...'`), and dynamic task registrations.
+- **Kotlin DSL (`build.gradle.kts`)**: Strict double-quoted strings (`"..."`), parenthesized function calls (`implementation("...")`), specialized Kotlin plugin helpers (`kotlin("jvm")`, `kotlin("android")`, `kotlin("kapt")`, `kotlin("multiplatform")`), and typed task registrations.
+- Context-aware completions for all standard Gradle blocks: `plugins`, `repositories`, `dependencies`, `configurations`, `tasks`, `java`, `application`, `sourceSets`, `publishing`, `testing`, `toolchain`, `signing`, and `wrapper`.
+- Project-specific task names, dependency configurations, applied extension names, and task types discovered directly from the evaluated Gradle project model.
 
-Maven Central search uses its public HTTPS search API; it is free and requires
-no API key. An internet connection is required. Results show the latest version
-as information, but insert `group:artifact` without a version so Gradle version
-catalogs, platforms and BOMs can continue to manage versions. Disable
-`gradleDslAssistant.mavenSearch` to turn off remote searches.
+### 2. Maven Central Dependency & Version Intelligence
+- **Instant suggestions right after `implementation ''`**: As soon as quotes are opened, popular standard dependencies (Spring Boot, Guava, Jackson, SLF4J, Lombok, JUnit, Coroutines, etc.) and project-declared libraries are offered immediately.
+- **Live keyword search**: Type library names directly inside quotes (e.g. `implementation 'spring'` or `implementation("guava")`) to query Maven Central artifacts dynamically.
+- **Version autocompletion**: Type a second colon (e.g. `implementation 'org.slf4j:slf4j-api:'` or `implementation("com.google.guava:guava:")`) to fetch and autocomplete available versions directly from Maven Central.
+- Background asynchronous search with non-blocking caching and debounce.
 
-## Requirements and safety
+### 3. Rich Hover Documentation (IntelliSense)
+- **Gradle DSL documentation**: Hover over blocks (`plugins`, `dependencies`, `repositories`, `tasks`, `java`, `toolchain`) and methods (`implementation`, `api`, `runtimeOnly`, `testImplementation`) to see formatted signatures in both Groovy and Kotlin DSL, explanations, and direct links to the official Gradle User Manual.
+- **Project Tasks**: Hover over task names to view their runtime type, class inheritance chain (e.g. `Jar` → `AbstractArchiveTask` → `DefaultTask`), and owning project path.
+- **Version Catalogs**: Hover over catalog accessors (`libs.spring.boot.starter`) to inspect the catalog name, alias, and the exact TOML declaration.
 
-Use Gradle for Java for Gradle project management, task execution and its
-Gradle-file error reporting, and existing Groovy and Kotlin language extensions
-for language support such as syntax highlighting, hover and navigation. This
-extension contributes additional Gradle DSL and version catalog completion for
-`.gradle` and `.gradle.kts` files.
+### 4. Definition Navigation ("Go to Definition")
+- **Version Catalog navigation**: Press `F12` or `Ctrl+Click` on any version catalog accessor (e.g. `libs.spring.boot.starter` or `libs.plugins.kotlin.jvm`) to open `gradle/libs.versions.toml` directly at the exact line of declaration.
+- **Subproject navigation**: Press `F12` on `project(':subproject')` to jump straight to the subproject's `build.gradle` or `build.gradle.kts`.
 
-Gradle plugins can add arbitrary project-specific DSL blocks and task types.
-The extension completes the Gradle core DSL, project model and version
-catalogs it can discover; plugin-specific APIs not represented by that model
-are not guaranteed to have completions. It is not a replacement for Gradle's
-Kotlin/Groovy compilers or a full language server, and does not add its own
-diagnostics, refactoring or semantic navigation.
+## Requirements and Safety
 
-The project model is refreshed using `help` through the Gradle Wrapper when
-available, otherwise through Gradle on `PATH`. Gradle evaluates build scripts
-while doing this, so model discovery runs only in trusted workspaces. Disable
-`gradleDslAssistant.autoSync` to opt out. Automatic refreshes run silently in
-the background; use **Gradle DSL Assistant: Refresh Gradle Project Model** for
-a progress indicator in the status bar and a completion message. The
-**Gradle DSL Assistant** output channel reports model and Maven search errors.
+The project model is refreshed safely using `help` with an init-script through the Gradle Wrapper (or Gradle on `PATH`). Because Gradle evaluates build scripts during configuration, model discovery runs only in trusted workspaces. Disable `gradleDslAssistant.autoSync` to opt out.
 
 ## Development
 
@@ -79,5 +43,4 @@ npm test
 npm run package
 ```
 
-The packaged VS Code extension is written to
-`gradle-dsl-assistant-0.1.0.vsix`.
+The packaged VS Code extension is written to `gradle-dsl-assistant-0.2.0-eap.vsix`.

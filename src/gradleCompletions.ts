@@ -5,14 +5,21 @@ export interface GradleCompletion {
   label: string;
   detail: string;
   insertText?: string;
+  insertTextFormat?: "plain" | "snippet";
   kind: "class" | "method" | "property" | "value" | "module";
   sortText: string;
 }
+
+export type GradleScriptType = "groovy" | "kotlin";
 
 type Entry = readonly [string, string, GradleCompletion["kind"]?];
 
 export function isGradleBuildScript(filePath: string): boolean {
   return /\.gradle(?:\.kts)?$/i.test(filePath);
+}
+
+export function detectScriptType(filePath: string): GradleScriptType {
+  return /\.kts$/i.test(filePath) ? "kotlin" : "groovy";
 }
 
 const TOP_LEVEL: Entry[] = [
@@ -187,8 +194,6 @@ const BLOCK_ENTRIES: Record<string, Entry[]> = {
   publishing: [
     ["publications", "Configure publications.", "module"],
     ["repositories", "Configure publishing repositories.", "module"],
-    ["publications", "Create or configure a publication.", "method"],
-    ["repositories", "Add a Maven publishing repository.", "method"],
   ],
   testing: [
     ["suites", "Configure test suites.", "module"],
@@ -332,6 +337,27 @@ const TASK_TYPE_ENTRIES: Record<string, Entry[]> = {
     ["delete", "Add files to delete.", "method"],
     ["followSymlinks", "Follow symbolic links when deleting.", "property"],
   ],
+  JacocoReport: [
+    ["reports", "Configure JaCoCo code coverage reports.", "module"],
+    ["executionData", "Set execution data files to read.", "method"],
+    ["classDirectories", "Set classes analyzed for coverage.", "property"],
+    ["sourceDirectories", "Set source directories analyzed.", "property"],
+  ],
+  Checkstyle: [
+    ["configFile", "Set the Checkstyle configuration file.", "property"],
+    ["configProperties", "Set configuration properties for Checkstyle.", "property"],
+    ["ignoreFailures", "Continue build when Checkstyle fails.", "property"],
+    ["maxWarnings", "Maximum allowed warnings before failing.", "property"],
+  ],
+  PublishToMavenRepository: [
+    ["publication", "Set the publication to publish.", "property"],
+    ["repository", "Set the target repository.", "property"],
+  ],
+  War: [
+    ["webAppDirectory", "Set the web application directory.", "property"],
+    ["classpath", "Set additional classpath files.", "property"],
+    ["archiveFileName", "Set the WAR file name.", "property"],
+  ],
 };
 
 const COMMON_CONFIGURATIONS = [
@@ -359,6 +385,10 @@ const COMMON_MAVEN_GROUPS = [
   "org.springframework",
   "org.springframework.boot",
   "org.yaml",
+  "com.google.guava",
+  "com.fasterxml.jackson.core",
+  "org.jetbrains.kotlinx",
+  "io.projectreactor",
 ];
 
 const PLUGIN_IDS = [
@@ -368,8 +398,20 @@ const PLUGIN_IDS = [
   "org.springframework.boot",
   "io.spring.dependency-management",
   "org.jetbrains.kotlin.jvm",
+  "org.jetbrains.kotlin.android",
+  "org.jetbrains.kotlin.multiplatform",
+  "org.jetbrains.kotlin.kapt",
+  "org.jetbrains.kotlin.plugin.spring",
+  "org.jetbrains.kotlin.plugin.serialization",
+  "com.android.application",
+  "com.android.library",
   "com.gradleup.shadow",
   "maven-publish",
+  "jacoco",
+  "checkstyle",
+  "pmd",
+  "spotbugs",
+  "com.diffplug.spotless",
   "war",
 ];
 
@@ -377,7 +419,9 @@ export function getGradleCompletions(
   textBeforeCursor: string,
   project?: GradleProjectModel,
   mavenArtifacts: MavenArtifact[] = [],
+  scriptType: GradleScriptType = "groovy",
 ): GradleCompletion[] {
+  const isKotlin = scriptType === "kotlin";
   const currentLine = textBeforeCursor.slice(
     textBeforeCursor.lastIndexOf("\n") + 1,
   );
@@ -389,55 +433,153 @@ export function getGradleCompletions(
     results.push(...toCompletions(TOP_LEVEL));
   }
 
-  if (activeBlock && BLOCK_ENTRIES[activeBlock]) {
+  if (activeBlock && activeBlock !== "dependencies" && BLOCK_ENTRIES[activeBlock]) {
     results.push(...toCompletions(BLOCK_ENTRIES[activeBlock]));
   }
 
-  if (activeBlock === "plugins" && /^\s*id\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
-    results.push(
-      ...PLUGIN_IDS.map((id) => completion(id, "Gradle plugin ID", "class")),
-    );
-  }
-
-  if (activeBlock === "dependencies") {
-    const editingDependencyCoordinate =
-      /^\s*[A-Za-z][\w-]*\s*\(?\s*['"][^'"]*:[^'"]*$/.test(currentLine);
-    if (!editingDependencyCoordinate) {
+  // Plugins block completions
+  if (activeBlock === "plugins") {
+    if (isKotlin) {
       results.push(
-        ...[...new Set([...COMMON_CONFIGURATIONS, ...(project?.configurations ?? [])])]
-          .map((name) => completion(name, "Gradle dependency configuration", "method")),
+        completion('kotlin("jvm")', "Kotlin JVM plugin", "method"),
+        completion('kotlin("android")', "Kotlin Android plugin", "method"),
+        completion('kotlin("multiplatform")', "Kotlin Multiplatform plugin", "method"),
+        completion('kotlin("kapt")', "Kotlin Annotation Processing", "method"),
+        completion('kotlin("plugin.spring")', "Kotlin Spring plugin", "method"),
+        completion('kotlin("plugin.serialization")', "Kotlin Serialization plugin", "method"),
+        completion("java", "Core Java plugin", "module"),
+        completion("application", "Core Application plugin", "module"),
+        completion("jacoco", "JaCoCo plugin", "module"),
       );
     }
-    if (/^\s*[A-Za-z][\w-]*\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
+    if (/^\s*id\s*\(?\s*['"][^'"]*$/.test(currentLine)) {
+      results.push(
+        ...PLUGIN_IDS.map((id) =>
+          completion(id, "Gradle plugin ID", "class"),
+        ),
+      );
+    }
+  }
+
+  // Dependencies block completions
+  if (activeBlock === "dependencies") {
+    const isEditingCoordinate =
+      /^\s*[A-Za-z][\w-]*\s*\(?\s*['"][^'"]*$/.test(currentLine);
+
+    if (!isEditingCoordinate) {
+      // Suggest dependency helper methods (platform, enforcedPlatform, project, files, etc.)
+      const helperMethods = BLOCK_ENTRIES.dependencies.filter(
+        ([name]) => !COMMON_CONFIGURATIONS.includes(name),
+      );
+      results.push(...toCompletions(helperMethods));
+
+      // Suggest configuration names (implementation, api, testImplementation, etc.)
+      const configs = [...new Set([...COMMON_CONFIGURATIONS, ...(project?.configurations ?? [])])];
+      for (const name of configs) {
+        if (isKotlin) {
+          results.push(
+            completion(
+              name,
+              "Gradle dependency configuration",
+              "method",
+              `${name}("$0")`,
+              "snippet",
+            ),
+          );
+        } else {
+          results.push(
+            completion(
+              name,
+              "Gradle dependency configuration",
+              "method",
+              `${name} '$0'`,
+              "snippet",
+            ),
+          );
+        }
+      }
+    } else {
+      // Inside coordinate quotes! E.g. implementation '...' or implementation("...")
       const coordinatePrefix = currentLine.match(/['"]([^'"]*)$/)?.[1] ?? "";
-      if (!coordinatePrefix.includes(":")) {
-        const groups = new Set([
+      const colons = coordinatePrefix.split(":");
+
+      if (colons.length >= 3) {
+        // 1. Version completion: group:artifact:
+        const group = colons[0];
+        const artifact = colons[1];
+        const versionPrefix = colons.slice(2).join(":");
+        for (const item of mavenArtifacts) {
+          if (!versionPrefix || item.latestVersion.startsWith(versionPrefix)) {
+            results.push(
+              completion(
+                `${group}:${artifact}:${item.latestVersion}`,
+                `Maven Central version • ${item.latestVersion} • ${item.packaging}`,
+                "value",
+              ),
+            );
+          }
+        }
+      } else if (colons.length === 2) {
+        // 2. Group:Artifact search (e.g. org.springframework.boot:spring)
+        const groupPrefix = colons[0];
+        const artifactPrefix = colons[1];
+        for (const artifact of mavenArtifacts) {
+          if (!artifactPrefix || artifact.artifact.startsWith(artifactPrefix)) {
+            results.push(
+              completion(
+                `${artifact.group}:${artifact.artifact}`,
+                `Maven Central • latest: ${artifact.latestVersion} • ${artifact.packaging}`,
+                "value",
+              ),
+            );
+          }
+        }
+        for (const dep of project?.dependencies ?? []) {
+          if (dep.startsWith(coordinatePrefix)) {
+            results.push(
+              completion(dep, "Dependency declared in this project", "value"),
+            );
+          }
+        }
+      } else {
+        // 3. Right after opening quote (implementation '') or typing keyword / group without colon
+        // Suggest common groups
+        const matchingGroups = new Set([
           ...COMMON_MAVEN_GROUPS.filter((group) => group.startsWith(coordinatePrefix)),
           ...mavenArtifacts
             .map((artifact) => artifact.group)
             .filter((group) => group.startsWith(coordinatePrefix)),
         ]);
         results.push(
-          ...[...groups].map((group) =>
+          ...[...matchingGroups].map((group) =>
             completion(`${group}:`, "Maven Central group", "module"),
           ),
         );
-      }
-      results.push(
-        ...(project?.dependencies ?? []).map((dependency) =>
-          completion(dependency, "Dependency declared in this project", "value"),
-        ),
-        ...mavenArtifacts.map((artifact) =>
-          completion(
-            `${artifact.group}:${artifact.artifact}`,
-            `Maven Central • latest: ${artifact.latestVersion} • ${artifact.packaging}`,
-            "value",
+
+        // Suggest Maven artifacts (from popular dependencies or remote search results)
+        results.push(
+          ...mavenArtifacts.map((artifact) =>
+            completion(
+              `${artifact.group}:${artifact.artifact}`,
+              `Maven Central • latest: ${artifact.latestVersion} • ${artifact.packaging}`,
+              "value",
+            ),
           ),
-        ),
-      );
+        );
+
+        // Suggest project declared dependencies
+        results.push(
+          ...(project?.dependencies ?? [])
+            .filter((dep) => !coordinatePrefix || dep.includes(coordinatePrefix))
+            .map((dependency) =>
+              completion(dependency, "Dependency declared in this project", "value"),
+            ),
+        );
+      }
     }
   }
 
+  // Tasks accessors & methods
   if (/\btasks\.\s*[\w]*$/.test(currentLine)) {
     results.push(...toCompletions(BLOCK_ENTRIES.tasks));
   }
@@ -462,6 +604,7 @@ export function getGradleCompletions(
     );
   }
 
+  // Inside task configuration closure
   if (isInsideTaskConfiguration(textBeforeCursor)) {
     results.push(...toCompletions(TASK_ENTRIES));
     const taskType =
@@ -492,6 +635,7 @@ export function getGradleCompletions(
     );
   }
 
+  // Version catalog completions (libs.xxx or alias(libs.xxx))
   const catalogPrefix = currentLine.match(
     /(?:\balias\s*\(\s*)?([\w.-]+)$/,
   )?.[1];
@@ -569,7 +713,7 @@ export function getGradleCompletionReplacementStart(
   currentLine: string,
   coordinatePrefix?: string,
 ): number {
-  if (coordinatePrefix) {
+  if (coordinatePrefix !== undefined) {
     const coordinateStart = currentLine.lastIndexOf(coordinatePrefix);
     if (coordinateStart >= 0) {
       return coordinateStart;
@@ -587,11 +731,14 @@ function completion(
   label: string,
   detail: string,
   kind: GradleCompletion["kind"],
+  insertText?: string,
+  insertTextFormat?: "plain" | "snippet",
 ): GradleCompletion {
   return {
     label,
     detail,
-    insertText: label,
+    insertText: insertText ?? label,
+    insertTextFormat: insertTextFormat ?? "plain",
     kind,
     sortText: `${kind === "module" ? "0" : "1"}-${label}`,
   };

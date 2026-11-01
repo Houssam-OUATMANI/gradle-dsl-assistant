@@ -6,6 +6,7 @@ import {
   findGradleProjectRoot,
 } from "./gradleModel";
 import {
+  detectScriptType,
   getGradleCompletionReplacementStart,
   getGradleCompletions,
   isGradleBuildScript,
@@ -15,6 +16,8 @@ import {
   parseDependencyQuery,
   searchMavenCentral,
 } from "./mavenCentral";
+import { GradleHoverProvider } from "./gradleHover";
+import { GradleDefinitionProvider } from "./gradleDefinition";
 
 let outputChannel: vscode.OutputChannel | undefined;
 let syncTimer: NodeJS.Timeout | undefined;
@@ -31,13 +34,15 @@ export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel("Gradle DSL Assistant");
   context.subscriptions.push(outputChannel);
 
+  const languageFilters = [
+    { scheme: "file", language: "groovy" },
+    { scheme: "file", language: "gradle" },
+    { scheme: "file", language: "kotlin" },
+    { scheme: "file", language: "kotlin-script" },
+  ];
+
   const completionProvider = vscode.languages.registerCompletionItemProvider(
-    [
-      { scheme: "file", language: "groovy" },
-      { scheme: "file", language: "gradle" },
-      { scheme: "file", language: "kotlin" },
-      { scheme: "file", language: "kotlin-script" },
-    ],
+    languageFilters,
     {
       async provideCompletionItems(document, position, token) {
         if (!isGradleBuildScript(document.uri.fsPath)) {
@@ -81,17 +86,22 @@ export function activate(context: vscode.ExtensionContext): void {
           position.character,
         );
 
+        const scriptType = detectScriptType(document.uri.fsPath);
         return getGradleCompletions(
           textBeforeCursor,
           project,
           mavenArtifacts,
+          scriptType,
         ).map((completion) => {
           const item = new vscode.CompletionItem(
             completion.label,
             completionKind(completion.kind),
           );
           item.detail = completion.detail;
-          item.insertText = completion.insertText;
+          item.insertText =
+            completion.insertTextFormat === "snippet"
+              ? new vscode.SnippetString(completion.insertText)
+              : completion.insertText;
           item.range = range;
           item.sortText = completion.sortText;
           return item;
@@ -102,6 +112,22 @@ export function activate(context: vscode.ExtensionContext): void {
     ":",
     "'",
     '"',
+  );
+
+  const hoverProvider = vscode.languages.registerHoverProvider(
+    languageFilters,
+    new GradleHoverProvider(
+      (uri) => {
+        const root = getProjectRoot(uri);
+        return root ? getProjectModel(root, path.dirname(uri.fsPath)) : undefined;
+      },
+      (uri) => getProjectRoot(uri),
+    ),
+  );
+
+  const definitionProvider = vscode.languages.registerDefinitionProvider(
+    languageFilters,
+    new GradleDefinitionProvider((uri) => getProjectRoot(uri)),
   );
 
   const refreshCommand = vscode.commands.registerCommand(
@@ -206,6 +232,8 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     completionProvider,
+    hoverProvider,
+    definitionProvider,
     refreshCommand,
     configurationListener,
     buildFileWatcher,
@@ -243,6 +271,16 @@ function loadMavenSuggestions(
     return;
   }
 
+  // Only perform network request if query has at least 2 chars, or is a version query, or has group
+  const shouldFetchRemote =
+    query.isVersionQuery ||
+    Boolean(query.groupPrefix) ||
+    Boolean(query.keyword && query.keyword.trim().length >= 2);
+
+  if (!shouldFetchRemote) {
+    return;
+  }
+
   const documentKey = documentUri.toString();
   const previous = mavenRefreshes.get(documentKey);
   if (previous?.coordinatePrefix === query.coordinatePrefix) {
@@ -254,8 +292,11 @@ function loadMavenSuggestions(
     configuration.get("mavenSearchLimit", 30),
   )
     .then((artifacts) => {
+      const searchDesc = query.isVersionQuery
+        ? `versions for ${query.groupPrefix}:${query.artifactPrefix}`
+        : `${query.groupPrefix ?? query.keyword ?? ""}:${query.artifactPrefix ?? ""}`;
       outputChannel?.appendLine(
-        `Maven Central: ${artifacts.length} results for ${query.groupPrefix}:${query.artifactPrefix ?? ""}`,
+        `Maven Central: ${artifacts.length} results for ${searchDesc}`,
       );
       const activeEditor = vscode.window.activeTextEditor;
       if (
@@ -420,7 +461,7 @@ async function refreshGradleModel(
   const task = notifyUser
     ? vscode.window.withProgress(
         {
-        location: vscode.ProgressLocation.Window,
+          location: vscode.ProgressLocation.Window,
           title: "Refreshing Gradle DSL model",
           cancellable: false,
         },
