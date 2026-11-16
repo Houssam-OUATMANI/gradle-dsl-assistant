@@ -42,7 +42,7 @@ export const POPULAR_MAVEN_DEPENDENCIES: MavenArtifact[] = [
 const searchCache = new Map<string, MavenArtifact[]>();
 const searchesInProgress = new Map<string, Promise<MavenArtifact[]>>();
 const CACHE_LIMIT = 150;
-const REQUEST_TIMEOUT_MS = 4000;
+const REQUEST_TIMEOUT_MS = 8000;
 
 export function parseDependencyQuery(
   textBeforeCursor: string,
@@ -188,7 +188,10 @@ async function fetchMavenArtifacts(
   }
 
   const response = await fetch(url, {
-    headers: { Accept: "application/json" },
+    headers: {
+      Accept: "application/json",
+      "User-Agent": "Gradle-DSL-Assistant-VSCode/0.4.0",
+    },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!response.ok) {

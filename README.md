@@ -56,4 +56,4 @@ npm test
 npm run package
 ```
 
-The packaged VS Code extension is written to `gradle-dsl-assistant-0.3.0.vsix`.
+The packaged VS Code extension is written to `gradle-dsl-assistant-0.4.0.vsix`.
