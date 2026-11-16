@@ -27,7 +27,20 @@ It complements rather than replaces [Gradle for Java](https://marketplace.visual
 - **Project Tasks**: Hover over task names to view their runtime type, class inheritance chain (e.g. `Jar` → `AbstractArchiveTask` → `DefaultTask`), and owning project path.
 - **Version Catalogs**: Hover over catalog accessors (`libs.spring.boot.starter`) to inspect the catalog name, alias, and the exact TOML declaration.
 
-### 4. Definition Navigation ("Go to Definition")
+### 4. Interactive "Add Dependency" Command
+- Press `Ctrl+Shift+P` (or `Cmd+Shift+P`) and run **Gradle DSL Assistant: Add Dependency from Maven Central...**.
+- Search any library or keyword with live Maven Central suggestions.
+- Pick a configuration (`implementation`, `api`, `testImplementation`, etc.) and automatically insert the properly formatted dependency into your active build script.
+
+### 5. Instant Local Version Catalogs (`libs.versions.toml`)
+- Local version catalogs (`gradle/*.versions.toml`) are parsed directly from disk on open and edit.
+- Zero-wait `libs.xxx` accessors autocompletion, hover, and definition navigation without waiting for Gradle initialization.
+
+### 6. Interactive Status Bar Indicator
+- Real-time status in VS Code's status bar: syncing progress (`$(sync~spin)`), loaded projects count (`$(check)`), Maven queries, or workspace trust alerts.
+- Click the status bar item to trigger an immediate model refresh.
+
+### 7. Definition Navigation ("Go to Definition")
 - **Version Catalog navigation**: Press `F12` or `Ctrl+Click` on any version catalog accessor (e.g. `libs.spring.boot.starter` or `libs.plugins.kotlin.jvm`) to open `gradle/libs.versions.toml` directly at the exact line of declaration.
 - **Subproject navigation**: Press `F12` on `project(':subproject')` to jump straight to the subproject's `build.gradle` or `build.gradle.kts`.
 

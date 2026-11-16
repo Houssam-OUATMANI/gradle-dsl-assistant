@@ -3,103 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { GradleProjectModel } from "./gradleModel";
 import { isGradleBuildScript } from "./gradleCompletions";
-
-interface DslDoc {
-  title: string;
-  signatureGroovy: string;
-  signatureKotlin: string;
-  description: string;
-  docUrl?: string;
-}
-
-const DSL_DOCS: Record<string, DslDoc> = {
-  plugins: {
-    title: "plugins { ... }",
-    signatureGroovy: "plugins { id 'plugin.id' version '1.0' }",
-    signatureKotlin: "plugins { id(\"plugin.id\") version \"1.0\" }",
-    description: "Configures plugins applied to this project. Uses the Gradle Plugin Portal or declared plugin repositories.",
-    docUrl: "https://docs.gradle.org/current/userguide/plugins.html",
-  },
-  dependencies: {
-    title: "dependencies { ... }",
-    signatureGroovy: "dependencies { implementation 'group:artifact:version' }",
-    signatureKotlin: "dependencies { implementation(\"group:artifact:version\") }",
-    description: "Declares project dependencies across various configurations such as `implementation`, `api`, `runtimeOnly`, and `testImplementation`.",
-    docUrl: "https://docs.gradle.org/current/userguide/declaring_dependencies.html",
-  },
-  repositories: {
-    title: "repositories { ... }",
-    signatureGroovy: "repositories { mavenCentral(); google() }",
-    signatureKotlin: "repositories { mavenCentral(); google() }",
-    description: "Declares repositories used by Gradle to resolve dependencies and plugins.",
-    docUrl: "https://docs.gradle.org/current/userguide/declaring_repositories.html",
-  },
-  tasks: {
-    title: "tasks { ... }",
-    signatureGroovy: "tasks.register('myTask', Copy) { ... }",
-    signatureKotlin: "tasks.register<Copy>(\"myTask\") { ... }",
-    description: "Container for configuring, querying, and registering tasks in this project.",
-    docUrl: "https://docs.gradle.org/current/userguide/more_about_tasks.html",
-  },
-  java: {
-    title: "java { ... }",
-    signatureGroovy: "java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }",
-    signatureKotlin: "java { toolchain { languageVersion.set(JavaLanguageVersion.of(21)) } }",
-    description: "Configures the Java plugin conventions, JVM toolchain, source/target compatibility, and automatic JAR generation.",
-    docUrl: "https://docs.gradle.org/current/userguide/java_plugin.html",
-  },
-  sourceSets: {
-    title: "sourceSets { ... }",
-    signatureGroovy: "sourceSets { main { java { srcDirs = ['src'] } } }",
-    signatureKotlin: "sourceSets { main { java { setSrcDirs(listOf(\"src\")) } } }",
-    description: "Configures logical groups of Java/Kotlin source code and associated resources (e.g. `main`, `test`).",
-    docUrl: "https://docs.gradle.org/current/userguide/building_java_projects.html#sec:java_source_sets",
-  },
-  publishing: {
-    title: "publishing { ... }",
-    signatureGroovy: "publishing { publications { ... }; repositories { ... } }",
-    signatureKotlin: "publishing { publications { ... }; repositories { ... } }",
-    description: "Configures Maven or Ivy publications and publishing target repositories.",
-    docUrl: "https://docs.gradle.org/current/userguide/publishing_maven.html",
-  },
-  toolchain: {
-    title: "toolchain { ... }",
-    signatureGroovy: "toolchain { languageVersion = JavaLanguageVersion.of(21) }",
-    signatureKotlin: "toolchain { languageVersion.set(JavaLanguageVersion.of(21)) }",
-    description: "Configures the JVM toolchain to compile and run tests with a specific JDK version, regardless of the daemon JDK.",
-    docUrl: "https://docs.gradle.org/current/userguide/toolchains.html",
-  },
-  implementation: {
-    title: "implementation",
-    signatureGroovy: "implementation 'group:artifact:version'",
-    signatureKotlin: "implementation(\"group:artifact:version\")",
-    description: "Declares a dependency required for compiling and running the project's production sources. Not exposed transitively to consumers.",
-  },
-  api: {
-    title: "api",
-    signatureGroovy: "api 'group:artifact:version'",
-    signatureKotlin: "api(\"group:artifact:version\")",
-    description: "Declares a dependency that is part of the public API of this library and will be exposed transitively to consumers (requires `java-library` plugin).",
-  },
-  testImplementation: {
-    title: "testImplementation",
-    signatureGroovy: "testImplementation 'group:artifact:version'",
-    signatureKotlin: "testImplementation(\"group:artifact:version\")",
-    description: "Declares a dependency used only when compiling and executing test suites (e.g. JUnit, AssertJ, Mockito).",
-  },
-  runtimeOnly: {
-    title: "runtimeOnly",
-    signatureGroovy: "runtimeOnly 'group:artifact:version'",
-    signatureKotlin: "runtimeOnly(\"group:artifact:version\")",
-    description: "Declares a dependency required only at runtime and not at compile time (e.g. JDBC drivers, logging implementations).",
-  },
-  compileOnly: {
-    title: "compileOnly",
-    signatureGroovy: "compileOnly 'group:artifact:version'",
-    signatureKotlin: "compileOnly(\"group:artifact:version\")",
-    description: "Declares a dependency required only at compile time and not packaged or available at runtime (e.g. Lombok, servlet API).",
-  },
-};
+import { DslDoc, GRADLE_DSL_DOCS } from "./gradleDocs";
 
 export class GradleHoverProvider implements vscode.HoverProvider {
   constructor(
@@ -120,19 +24,11 @@ export class GradleHoverProvider implements vscode.HoverProvider {
       return undefined;
     }
 
-    const wordRange = document.getWordRangeAtPosition(
-      position,
-      /[A-Za-z0-9_.-]+/,
-    );
-    if (!wordRange) {
-      return undefined;
-    }
-    const word = document.getText(wordRange);
     const lineText = document.lineAt(position.line).text;
     const project = this.getProjectModel(document.uri);
     const projectRoot = this.getProjectRoot(document.uri);
 
-    // 1. Version Catalog Accessor (e.g. libs.spring.boot.starter)
+    // 1. Version Catalog Accessor Hover (e.g. libs.spring.boot.starter)
     const catalogMatch = lineText.match(/\b([A-Za-z]\w*(?:\.[A-Za-z0-9_-]+)+)\b/);
     if (catalogMatch && catalogMatch[1].includes(".")) {
       const accessor = catalogMatch[1];
@@ -148,7 +44,55 @@ export class GradleHoverProvider implements vscode.HoverProvider {
       }
     }
 
-    // 2. Project Task Hover
+    // 2. Subproject in include statement: include 'post', 'blog'
+    const includeMatch = lineText.match(/\binclude\s*\(?\s*['"]([A-Za-z0-9_:.-]+)['"]/);
+    if (includeMatch) {
+      const subproject = includeMatch[1];
+      const matchIndex = lineText.indexOf(subproject);
+      if (
+        position.character >= matchIndex &&
+        position.character <= matchIndex + subproject.length
+      ) {
+        const md = new vscode.MarkdownString();
+        const formattedPath = subproject.startsWith(":") ? subproject : `:${subproject}`;
+        md.appendMarkdown(`### Gradle Subproject: \`${formattedPath}\`\n\n`);
+        md.appendMarkdown(`Subproject declared in multi-project build configuration.\n\n`);
+        md.appendMarkdown(`- **Project Path:** \`${formattedPath}\`\n`);
+        if (projectRoot) {
+          const relativeFsPath = subproject.replace(/^:/, "").replace(/:/g, path.sep);
+          const subprojectDir = path.join(projectRoot, relativeFsPath);
+          md.appendMarkdown(`- **Directory:** \`${subprojectDir}\`\n`);
+        }
+        return new vscode.Hover(md);
+      }
+    }
+
+    // 3. Multi-word identifier check (e.g. rootProject.name)
+    const compositeRange = document.getWordRangeAtPosition(
+      position,
+      /[A-Za-z0-9_.-]+/,
+    );
+    if (compositeRange) {
+      const compositeWord = document.getText(compositeRange);
+      if (GRADLE_DSL_DOCS[compositeWord]) {
+        return new vscode.Hover(
+          this.formatDslDoc(GRADLE_DSL_DOCS[compositeWord]),
+          compositeRange,
+        );
+      }
+    }
+
+    // 4. Single-word token (e.g. rootProject, name, include, dependencyManagement, test, plugins)
+    const wordRange = document.getWordRangeAtPosition(
+      position,
+      /[A-Za-z0-9_]+/,
+    );
+    if (!wordRange) {
+      return undefined;
+    }
+    const word = document.getText(wordRange);
+
+    // 5. Evaluated Project Task Hover
     if (project && project.tasks.includes(word)) {
       const type = project.taskTypes[word] ?? "DefaultTask";
       const hierarchy = project.taskTypeHierarchy?.[word];
@@ -164,47 +108,83 @@ export class GradleHoverProvider implements vscode.HoverProvider {
       return new vscode.Hover(md, wordRange);
     }
 
-    // 3. DSL Keyword / Block / Method Hover
-    const doc = DSL_DOCS[word];
-    if (doc) {
-      const md = new vscode.MarkdownString();
-      md.appendMarkdown(`### ${doc.title}\n\n`);
-      md.appendMarkdown(`${doc.description}\n\n`);
-      md.appendMarkdown("**Groovy DSL:**\n```groovy\n" + doc.signatureGroovy + "\n```\n");
-      md.appendMarkdown("**Kotlin DSL:**\n```kotlin\n" + doc.signatureKotlin + "\n```\n");
-      if (doc.docUrl) {
-        md.appendMarkdown(`[Gradle User Manual](${doc.docUrl})\n`);
+    // 6. Plugin ID Hover (inside quotes in plugins block or id calls)
+    const pluginStringMatch = lineText.match(/(?:id|alias|plugin)\s*\(?\s*['"]([A-Za-z0-9_.-]+)['"]/);
+    if (pluginStringMatch) {
+      const pluginId = pluginStringMatch[1];
+      const quoteIndex = lineText.indexOf(pluginId);
+      if (
+        position.character >= quoteIndex &&
+        position.character <= quoteIndex + pluginId.length
+      ) {
+        const doc = GRADLE_DSL_DOCS[pluginId];
+        if (doc) {
+          return new vscode.Hover(this.formatDslDoc(doc), wordRange);
+        }
+        const customMd = new vscode.MarkdownString();
+        customMd.appendMarkdown(`### Gradle Plugin: \`${pluginId}\`\n\n`);
+        customMd.appendMarkdown(`Plugin applied to this project via Gradle Plugin Portal or declared plugin repositories.\n\n`);
+        customMd.appendMarkdown(`[Gradle Plugin Portal](https://plugins.gradle.org/plugin/${pluginId})\n`);
+        return new vscode.Hover(customMd, wordRange);
       }
-      return new vscode.Hover(md, wordRange);
     }
 
-    // 4. Declared Project Dependency Hover
-    if (project) {
-      const depMatch = lineText.match(/['"]([^'"]+:[^'"]+)['"]/);
-      if (depMatch) {
-        const coordinate = depMatch[1];
-        const coordIndex = lineText.indexOf(coordinate);
-        if (
-          position.character >= coordIndex &&
-          position.character <= coordIndex + coordinate.length
-        ) {
-          const isDeclared = project.dependencies.some((d) =>
-            d.startsWith(coordinate),
-          );
-          const md = new vscode.MarkdownString();
-          md.appendMarkdown(`### Dependency Coordinate\n\n`);
-          md.appendMarkdown(`\`${coordinate}\`\n\n`);
-          if (isDeclared) {
-            md.appendMarkdown(`*Declared in evaluated project dependencies.*`);
-          } else {
-            md.appendMarkdown(`*Maven Central dependency.*`);
-          }
-          return new vscode.Hover(md, wordRange);
+    // 7. Exhaustive Gradle DSL Docs (core blocks, keywords, methods, configurations, plugins, lifecycle tasks)
+    const dslDoc = GRADLE_DSL_DOCS[word];
+    if (dslDoc) {
+      return new vscode.Hover(this.formatDslDoc(dslDoc), wordRange);
+    }
+
+    // 8. Declared Project Dependency Hover
+    const depMatch = lineText.match(/['"]([^'"]+:[^'"]+)['"]/);
+    if (depMatch) {
+      const coordinate = depMatch[1];
+      const coordIndex = lineText.indexOf(coordinate);
+      if (
+        position.character >= coordIndex &&
+        position.character <= coordIndex + coordinate.length
+      ) {
+        const isDeclared = project?.dependencies.some((d) =>
+          d.startsWith(coordinate),
+        );
+        const md = new vscode.MarkdownString();
+        md.appendMarkdown(`### Dependency Coordinate\n\n`);
+        md.appendMarkdown(`\`${coordinate}\`\n\n`);
+        if (isDeclared) {
+          md.appendMarkdown(`*Declared in evaluated project dependencies.*`);
+        } else {
+          md.appendMarkdown(`*External dependency.*`);
         }
+        return new vscode.Hover(md, wordRange);
       }
     }
 
     return undefined;
+  }
+
+  private formatDslDoc(doc: DslDoc): vscode.MarkdownString {
+    const md = new vscode.MarkdownString();
+    const categoryBadge =
+      doc.category === "block"
+        ? "*(Core Block)*"
+        : doc.category === "plugin"
+          ? "*(Plugin)*"
+          : doc.category === "configuration"
+            ? "*(Configuration)*"
+            : doc.category === "task"
+              ? "*(Task)*"
+              : doc.category === "property"
+                ? "*(Property)*"
+                : "*(Method)*";
+
+    md.appendMarkdown(`### ${doc.title} ${categoryBadge}\n\n`);
+    md.appendMarkdown(`${doc.description}\n\n`);
+    md.appendMarkdown("**Groovy DSL:**\n```groovy\n" + doc.signatureGroovy + "\n```\n");
+    md.appendMarkdown("**Kotlin DSL:**\n```kotlin\n" + doc.signatureKotlin + "\n```\n");
+    if (doc.docUrl) {
+      md.appendMarkdown(`\n[📖 Official Documentation](${doc.docUrl})\n`);
+    }
+    return md;
   }
 
   private buildCatalogHover(
@@ -265,4 +245,3 @@ export class GradleHoverProvider implements vscode.HoverProvider {
     return new vscode.Hover(md);
   }
 }
-

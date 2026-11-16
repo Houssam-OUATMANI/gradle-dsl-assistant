@@ -3,7 +3,7 @@
   "displayName": "Gradle DSL Assistant",
   "icon": "icon.png",
   "description": "Context-aware Gradle DSL completions and Maven Central dependency search for Groovy and Kotlin build scripts",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "houssam-ouatmani",
   "author": "Houssam OUATMANI",
   "license": "MIT",
@@ -36,7 +36,8 @@
     "onLanguage:gradle",
     "onLanguage:kotlin",
     "onLanguage:kotlin-script",
-    "onCommand:gradleDslAssistant.refreshModel"
+    "onCommand:gradleDslAssistant.refreshModel",
+    "onCommand:gradleDslAssistant.addDependency"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -44,6 +45,11 @@
       {
         "command": "gradleDslAssistant.refreshModel",
         "title": "Refresh Gradle Project Model",
+        "category": "Gradle DSL Assistant"
+      },
+      {
+        "command": "gradleDslAssistant.addDependency",
+        "title": "Add Dependency from Maven Central...",
         "category": "Gradle DSL Assistant"
       }
     ],

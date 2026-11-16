@@ -164,28 +164,23 @@ async function fetchMavenArtifacts(
 
   if (query.isVersionQuery && query.groupPrefix && query.artifactPrefix) {
     // Fetch available versions using core=gav
-    const exactGroup = escapeSolrValue(query.groupPrefix);
-    const exactArtifact = escapeSolrValue(query.artifactPrefix);
-    url.searchParams.set("q", `g:${exactGroup} AND a:${exactArtifact}`);
+    url.searchParams.set("q", `g:${query.groupPrefix} AND a:${query.artifactPrefix}`);
     url.searchParams.set("core", "gav");
     url.searchParams.set("rows", String(Math.max(limit, 25)));
     url.searchParams.set("wt", "json");
   } else if (query.groupPrefix && query.artifactPrefix) {
-    const exactGroup = escapeSolrValue(query.groupPrefix);
     url.searchParams.set(
       "q",
-      `g:${exactGroup} AND a:${escapeSolrPrefix(query.artifactPrefix)}`,
+      `g:${query.groupPrefix} AND a:${query.artifactPrefix}*`,
     );
     url.searchParams.set("rows", String(limit));
     url.searchParams.set("wt", "json");
   } else if (query.groupPrefix) {
-    const exactGroup = escapeSolrValue(query.groupPrefix);
-    url.searchParams.set("q", `g:${exactGroup}`);
+    url.searchParams.set("q", `g:${query.groupPrefix}*`);
     url.searchParams.set("rows", String(limit));
     url.searchParams.set("wt", "json");
   } else if (query.keyword && query.keyword.trim().length >= 2) {
-    const escapedKeyword = escapeSolrPrefix(query.keyword.trim());
-    url.searchParams.set("q", escapedKeyword);
+    url.searchParams.set("q", query.keyword.trim());
     url.searchParams.set("rows", String(limit));
     url.searchParams.set("wt", "json");
   } else {

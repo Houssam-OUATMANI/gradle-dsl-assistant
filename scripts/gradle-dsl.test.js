@@ -18,6 +18,11 @@ const {
   parseDependencyQuery,
   searchMavenCentral,
 } = require("../out/mavenCentral.js");
+const {
+  parseVersionCatalogToml,
+  loadLocalVersionCatalogs,
+} = require("../out/versionCatalogParser.js");
+const { GRADLE_DSL_DOCS } = require("../out/gradleDocs.js");
 
 test("does not claim the Groovy language or contribute a Groovy server", () => {
   assert.equal(manifest.contributes.languages, undefined);
@@ -703,3 +708,195 @@ test("differentiates Kotlin and Groovy DSL completions", () => {
   assert.ok(kotlinPlugins.some((item) => item.label === 'kotlin("jvm")'));
   assert.ok(kotlinPlugins.some((item) => item.label === 'kotlin("android")'));
 });
+
+test("declares the Add Dependency command in manifest", () => {
+  assert.ok(
+    manifest.contributes.commands.some(
+      (cmd) => cmd.command === "gradleDslAssistant.addDependency",
+    ),
+  );
+  assert.ok(
+    manifest.activationEvents.includes("onCommand:gradleDslAssistant.addDependency"),
+  );
+});
+
+test("parses Version Catalog TOML content without requiring Gradle execution", () => {
+  const toml = `
+# Global dependencies
+[versions]
+junit = "5.11.0"
+spring = "3.4.0"
+
+[libraries]
+spring-boot-starter = { module = "org.springframework.boot:spring-boot-starter", version.ref = "spring" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
+"guava.bundle" = "com.google.guava:guava:33.4.0-jre"
+
+[bundles]
+testing = ["junit-jupiter"]
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "spring" }
+kotlin-jvm = "org.jetbrains.kotlin.jvm:2.1.0"
+`;
+
+  const parsed = parseVersionCatalogToml(toml);
+  assert.deepEqual(parsed.versions, ["junit", "spring"]);
+  assert.deepEqual(parsed.libraries, ["guava.bundle", "junit-jupiter", "spring-boot-starter"]);
+  assert.deepEqual(parsed.bundles, ["testing"]);
+  assert.deepEqual(parsed.plugins, ["kotlin-jvm", "spring-boot"]);
+});
+
+test("loads local version catalogs from project gradle directory", async () => {
+  const projectRoot = await fs.mkdtemp(path.join(os.tmpdir(), "catalog-test-"));
+  try {
+    const gradleDir = path.join(projectRoot, "gradle");
+    await fs.mkdir(gradleDir, { recursive: true });
+    await fs.writeFile(
+      path.join(gradleDir, "libs.versions.toml"),
+      `
+[libraries]
+commons-io = "commons-io:commons-io:2.16.1"
+
+[plugins]
+spotless = "com.diffplug.spotless:6.25.0"
+`,
+      "utf8",
+    );
+
+    const catalogs = loadLocalVersionCatalogs(projectRoot);
+    assert.ok(catalogs.libs);
+    assert.deepEqual(catalogs.libs.libraries, ["commons-io"]);
+    assert.deepEqual(catalogs.libs.plugins, ["spotless"]);
+
+    // Instant completion using synthetic project model
+    const completions = getGradleCompletions(
+      "dependencies {\n    implementation(libs.",
+      {
+        path: ":",
+        name: "test-project",
+        tasks: [],
+        taskTypes: {},
+        configurations: [],
+        dependencies: [],
+        versionCatalogs: catalogs,
+        extensions: [],
+      },
+      [],
+      "kotlin",
+    );
+
+    assert.ok(
+      completions.some(
+        (c) => c.label === "libs.commons.io" && c.detail.includes("commons-io"),
+      ),
+    );
+  } finally {
+    await fs.rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
+test("searches Maven Central for keyword queries like jjwt and generates filterText", async () => {
+  const query = parseDependencyQuery("dependencies {\n    implementation 'jjwt");
+  assert.ok(query);
+  assert.equal(query.keyword, "jjwt");
+
+  const results = await searchMavenCentral(query, 10);
+  assert.ok(results.length > 0);
+  assert.ok(results.some((r) => r.group === "io.jsonwebtoken" && r.artifact === "jjwt"));
+
+  const completions = getGradleCompletions(
+    "dependencies {\n    implementation 'jjwt",
+    undefined,
+    results,
+    "groovy",
+  );
+
+  const jjwtCompletion = completions.find((c) =>
+    c.label === "io.jsonwebtoken:jjwt",
+  );
+  assert.ok(jjwtCompletion);
+  assert.ok(jjwtCompletion.insertText?.startsWith("io.jsonwebtoken:jjwt:"));
+  assert.ok(jjwtCompletion.filterText?.includes("jjwt"));
+});
+
+test("provides exhaustive Gradle DSL documentation for core blocks, keywords, and plugins", () => {
+  // Core blocks
+  assert.ok(GRADLE_DSL_DOCS.plugins);
+  assert.ok(GRADLE_DSL_DOCS.plugins.docUrl?.includes("plugins.html"));
+  assert.ok(GRADLE_DSL_DOCS.dependencies);
+  assert.ok(GRADLE_DSL_DOCS.repositories);
+  assert.ok(GRADLE_DSL_DOCS.tasks);
+  assert.ok(GRADLE_DSL_DOCS.java);
+  assert.ok(GRADLE_DSL_DOCS.toolchain);
+  assert.ok(GRADLE_DSL_DOCS.application);
+  assert.ok(GRADLE_DSL_DOCS.publishing);
+  assert.ok(GRADLE_DSL_DOCS.allprojects);
+  assert.ok(GRADLE_DSL_DOCS.subprojects);
+  assert.ok(GRADLE_DSL_DOCS.buildscript);
+
+  // Plugin keywords & helpers
+  assert.ok(GRADLE_DSL_DOCS.id);
+  assert.ok(GRADLE_DSL_DOCS.alias);
+  assert.ok(GRADLE_DSL_DOCS.version);
+  assert.ok(GRADLE_DSL_DOCS.apply);
+  assert.ok(GRADLE_DSL_DOCS.kotlin);
+
+  // Dependency configurations
+  assert.ok(GRADLE_DSL_DOCS.implementation);
+  assert.ok(GRADLE_DSL_DOCS.api);
+  assert.ok(GRADLE_DSL_DOCS.compileOnly);
+  assert.ok(GRADLE_DSL_DOCS.runtimeOnly);
+  assert.ok(GRADLE_DSL_DOCS.testImplementation);
+  assert.ok(GRADLE_DSL_DOCS.platform);
+  assert.ok(GRADLE_DSL_DOCS.enforcedPlatform);
+
+  // Repositories
+  assert.ok(GRADLE_DSL_DOCS.mavenCentral);
+  assert.ok(GRADLE_DSL_DOCS.google);
+  assert.ok(GRADLE_DSL_DOCS.gradlePluginPortal);
+  assert.ok(GRADLE_DSL_DOCS.mavenLocal);
+
+  // Tasks methods & actions
+  assert.ok(GRADLE_DSL_DOCS.register);
+  assert.ok(GRADLE_DSL_DOCS.named);
+  assert.ok(GRADLE_DSL_DOCS.dependsOn);
+  assert.ok(GRADLE_DSL_DOCS.doFirst);
+  assert.ok(GRADLE_DSL_DOCS.doLast);
+  assert.ok(GRADLE_DSL_DOCS.from);
+  assert.ok(GRADLE_DSL_DOCS.into);
+  assert.ok(GRADLE_DSL_DOCS.useJUnitPlatform);
+
+  // Major plugins
+  assert.ok(GRADLE_DSL_DOCS["org.springframework.boot"]);
+  assert.ok(GRADLE_DSL_DOCS["org.jetbrains.kotlin.jvm"]);
+  assert.ok(GRADLE_DSL_DOCS["com.android.application"]);
+  assert.ok(GRADLE_DSL_DOCS["com.diffplug.spotless"]);
+  assert.ok(GRADLE_DSL_DOCS["com.gradleup.shadow"]);
+
+  // Multi-project & settings
+  assert.ok(GRADLE_DSL_DOCS.rootProject);
+  assert.ok(GRADLE_DSL_DOCS["rootProject.name"]);
+  assert.ok(GRADLE_DSL_DOCS.name);
+  assert.ok(GRADLE_DSL_DOCS.include);
+  assert.ok(GRADLE_DSL_DOCS.includeFlat);
+  assert.ok(GRADLE_DSL_DOCS.includeBuild);
+
+  // Spring dependency management & BOMs
+  assert.ok(GRADLE_DSL_DOCS.dependencyManagement);
+  assert.ok(GRADLE_DSL_DOCS.imports);
+  assert.ok(GRADLE_DSL_DOCS.mavenBom);
+
+  // Standard lifecycle & test tasks
+  assert.ok(GRADLE_DSL_DOCS.test);
+  assert.ok(GRADLE_DSL_DOCS.build);
+  assert.ok(GRADLE_DSL_DOCS.clean);
+  assert.ok(GRADLE_DSL_DOCS.assemble);
+  assert.ok(GRADLE_DSL_DOCS.check);
+  assert.ok(GRADLE_DSL_DOCS.bootJar);
+  assert.ok(GRADLE_DSL_DOCS.bootRun);
+});
+
+
+
+

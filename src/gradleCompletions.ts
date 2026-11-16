@@ -8,6 +8,7 @@ export interface GradleCompletion {
   insertTextFormat?: "plain" | "snippet";
   kind: "class" | "method" | "property" | "value" | "module";
   sortText: string;
+  filterText?: string;
 }
 
 export type GradleScriptType = "groovy" | "kotlin";
@@ -530,6 +531,9 @@ export function getGradleCompletions(
                 `${artifact.group}:${artifact.artifact}`,
                 `Maven Central • latest: ${artifact.latestVersion} • ${artifact.packaging}`,
                 "value",
+                `${artifact.group}:${artifact.artifact}:${artifact.latestVersion}`,
+                "plain",
+                `${artifact.artifact} ${artifact.group}:${artifact.artifact}`,
               ),
             );
           }
@@ -563,6 +567,9 @@ export function getGradleCompletions(
               `${artifact.group}:${artifact.artifact}`,
               `Maven Central • latest: ${artifact.latestVersion} • ${artifact.packaging}`,
               "value",
+              `${artifact.group}:${artifact.artifact}:${artifact.latestVersion}`,
+              "plain",
+              `${artifact.artifact} ${artifact.group} ${artifact.group}:${artifact.artifact}`,
             ),
           ),
         );
@@ -733,6 +740,7 @@ function completion(
   kind: GradleCompletion["kind"],
   insertText?: string,
   insertTextFormat?: "plain" | "snippet",
+  filterText?: string,
 ): GradleCompletion {
   return {
     label,
@@ -741,6 +749,7 @@ function completion(
     insertTextFormat: insertTextFormat ?? "plain",
     kind,
     sortText: `${kind === "module" ? "0" : "1"}-${label}`,
+    ...(filterText ? { filterText } : {}),
   };
 }
 

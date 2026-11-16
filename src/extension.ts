@@ -2,6 +2,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import {
   GradleProjectModel,
+  GradleVersionCatalog,
   discoverGradleProjectModel,
   findGradleProjectRoot,
 } from "./gradleModel";
@@ -18,11 +19,16 @@ import {
 } from "./mavenCentral";
 import { GradleHoverProvider } from "./gradleHover";
 import { GradleDefinitionProvider } from "./gradleDefinition";
+import { GradleStatusBar } from "./statusBar";
+import { loadLocalVersionCatalogs } from "./versionCatalogParser";
+import { executeAddDependencyCommand } from "./addDependencyCommand";
 
 let outputChannel: vscode.OutputChannel | undefined;
+let statusBar: GradleStatusBar | undefined;
 let syncTimer: NodeJS.Timeout | undefined;
 let syncInProgress: Promise<void> | undefined;
 const projectModels = new Map<string, GradleProjectModel[]>();
+const localVersionCatalogs = new Map<string, Record<string, GradleVersionCatalog>>();
 const mavenSuggestionTimers = new Map<string, NodeJS.Timeout>();
 const mavenRefreshes = new Map<
   string,
@@ -32,7 +38,13 @@ const MAVEN_SUGGESTION_DEBOUNCE_MS = 250;
 
 export function activate(context: vscode.ExtensionContext): void {
   outputChannel = vscode.window.createOutputChannel("Gradle DSL Assistant");
-  context.subscriptions.push(outputChannel);
+  statusBar = new GradleStatusBar();
+  statusBar.show();
+  context.subscriptions.push(outputChannel, statusBar);
+
+  if (!vscode.workspace.isTrusted) {
+    statusBar.setUntrusted();
+  }
 
   const languageFilters = [
     { scheme: "file", language: "groovy" },
@@ -60,7 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
         if (token.isCancellationRequested) {
           return [];
         }
-        const mavenArtifacts = dependencyQuery
+        let mavenArtifacts = dependencyQuery
           ? getCachedMavenSuggestions(
               dependencyQuery,
               vscode.workspace
@@ -68,8 +80,38 @@ export function activate(context: vscode.ExtensionContext): void {
                 .get("mavenSearchLimit", 30),
             )
           : [];
-        if (dependencyQuery) {
+
+        if (
+          dependencyQuery &&
+          mavenArtifacts.length === 0 &&
+          vscode.workspace
+            .getConfiguration("gradleDslAssistant", document.uri)
+            .get("mavenSearch", true) &&
+          (dependencyQuery.isVersionQuery ||
+            Boolean(dependencyQuery.groupPrefix) ||
+            Boolean(dependencyQuery.keyword && dependencyQuery.keyword.trim().length >= 2))
+        ) {
+          try {
+            statusBar?.setSearchingMaven(
+              dependencyQuery.keyword ?? dependencyQuery.groupPrefix ?? "Maven",
+            );
+            mavenArtifacts = await searchMavenCentral(
+              dependencyQuery,
+              vscode.workspace
+                .getConfiguration("gradleDslAssistant", document.uri)
+                .get("mavenSearchLimit", 30),
+            );
+          } catch {
+            // Ignore fetch error in completions
+          } finally {
+            statusBar?.clearSearchingMaven();
+          }
+        } else if (dependencyQuery) {
           loadMavenSuggestions(dependencyQuery, document.uri);
+        }
+
+        if (token.isCancellationRequested) {
+          return [];
         }
 
         const currentLine = textBeforeCursor.slice(
@@ -98,6 +140,9 @@ export function activate(context: vscode.ExtensionContext): void {
             completionKind(completion.kind),
           );
           item.detail = completion.detail;
+          if (completion.filterText) {
+            item.filterText = completion.filterText;
+          }
           item.insertText =
             completion.insertTextFormat === "snippet"
               ? new vscode.SnippetString(completion.insertText)
@@ -138,6 +183,10 @@ export function activate(context: vscode.ExtensionContext): void {
         true,
       ),
   );
+  const addDependencyCommand = vscode.commands.registerCommand(
+    "gradleDslAssistant.addDependency",
+    async () => executeAddDependencyCommand(outputChannel),
+  );
   const configurationListener = vscode.workspace.onDidChangeConfiguration(
     (event) => {
       if (
@@ -153,10 +202,20 @@ export function activate(context: vscode.ExtensionContext): void {
   const buildFileWatcher = vscode.workspace.createFileSystemWatcher(
     "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,gradle.properties,gradle-wrapper.properties,*.versions.toml}",
   );
+  const onFileChanged = (uri: vscode.Uri): void => {
+    const root = getProjectRoot(uri);
+    if (root) {
+      localVersionCatalogs.set(
+        normalizePath(root),
+        loadLocalVersionCatalogs(root),
+      );
+    }
+    scheduleGradleRefresh(uri);
+  };
   const fileListeners = [
-    buildFileWatcher.onDidChange((uri) => scheduleGradleRefresh(uri)),
-    buildFileWatcher.onDidCreate((uri) => scheduleGradleRefresh(uri)),
-    buildFileWatcher.onDidDelete((uri) => scheduleGradleRefresh(uri)),
+    buildFileWatcher.onDidChange(onFileChanged),
+    buildFileWatcher.onDidCreate(onFileChanged),
+    buildFileWatcher.onDidDelete(onFileChanged),
   ];
   const trustListener = vscode.workspace.onDidGrantWorkspaceTrust(() =>
     scheduleGradleRefresh(),
@@ -235,6 +294,7 @@ export function activate(context: vscode.ExtensionContext): void {
     hoverProvider,
     definitionProvider,
     refreshCommand,
+    addDependencyCommand,
     configurationListener,
     buildFileWatcher,
     ...fileListeners,
@@ -256,6 +316,8 @@ export async function deactivate(): Promise<void> {
   }
   mavenSuggestionTimers.clear();
   mavenRefreshes.clear();
+  localVersionCatalogs.clear();
+  statusBar?.dispose();
   await syncInProgress;
 }
 
@@ -286,6 +348,11 @@ function loadMavenSuggestions(
   if (previous?.coordinatePrefix === query.coordinatePrefix) {
     return;
   }
+
+  const searchIndicator = query.isVersionQuery
+    ? `${query.groupPrefix}:${query.artifactPrefix}`
+    : (query.keyword ?? query.groupPrefix ?? "dependencies");
+  statusBar?.setSearchingMaven(searchIndicator);
 
   const request = searchMavenCentral(
     query,
@@ -322,6 +389,7 @@ function loadMavenSuggestions(
       );
     })
     .finally(() => {
+      statusBar?.clearSearchingMaven();
       if (mavenRefreshes.get(documentKey)?.request === request) {
         mavenRefreshes.delete(documentKey);
       }
@@ -388,6 +456,7 @@ async function refreshGradleModel(
     return;
   }
   if (!vscode.workspace.isTrusted) {
+    statusBar?.setUntrusted();
     const trustAction = "Manage Workspace Trust";
     const selected = await vscode.window.showWarningMessage(
       "Gradle DSL completion runs Gradle project configuration code. Trust this workspace before continuing.",
@@ -426,22 +495,28 @@ async function refreshGradleModel(
     return;
   }
 
+  // Pre-load local version catalogs immediately
+  const rootKey = normalizePath(projectRoot);
+  localVersionCatalogs.set(rootKey, loadLocalVersionCatalogs(projectRoot));
+
   const timeoutMs = vscode.workspace
     .getConfiguration("gradleDslAssistant", workspaceFolder.uri)
     .get<number>("syncTimeout", 120000);
   const refresh = async (): Promise<void> => {
+    statusBar?.setSyncing();
     try {
       const result = await discoverGradleProjectModel(
         projectRoot,
         timeoutMs,
       );
-      projectModels.set(normalizePath(projectRoot), result.projects);
+      projectModels.set(rootKey, result.projects);
       for (const warning of result.warnings) {
         outputChannel?.appendLine(`Gradle warning: ${warning}`);
       }
       outputChannel?.appendLine(
         `Gradle DSL model loaded: ${result.projects.length} projects at ${projectRoot}`,
       );
+      statusBar?.setSynced(result.projects.length);
       if (notifyUser) {
         vscode.window.showInformationMessage(
           `Gradle DSL model refreshed for ${result.projects.length} project(s).`,
@@ -451,6 +526,7 @@ async function refreshGradleModel(
       const message =
         error instanceof Error ? error.message : "Unknown Gradle error";
       outputChannel?.appendLine(message);
+      statusBar?.setFailed(message);
       if (notifyUser) {
         vscode.window.showErrorMessage(
           "Could not refresh the Gradle DSL model. See the Gradle DSL output for details.",
@@ -486,16 +562,46 @@ function getProjectModel(
   projectRoot: string,
   documentDirectory: string,
 ): GradleProjectModel | undefined {
-  const projects = projectModels.get(normalizePath(projectRoot));
-  if (!projects) {
-    return undefined;
+  const rootKey = normalizePath(projectRoot);
+  let localCatalogs = localVersionCatalogs.get(rootKey);
+  if (!localCatalogs) {
+    localCatalogs = loadLocalVersionCatalogs(projectRoot);
+    localVersionCatalogs.set(rootKey, localCatalogs);
   }
+
+  const projects = projectModels.get(rootKey);
   const relativePath = path.relative(projectRoot, documentDirectory);
   const projectPath =
     relativePath === ""
       ? ":"
       : `:${relativePath.split(path.sep).filter(Boolean).join(":")}`;
-  return projects.find((project) => project.path === projectPath);
+  const project = projects?.find((p) => p.path === projectPath);
+
+  if (!project) {
+    // If evaluated model is not yet ready, return a synthetic model with local catalogs
+    if (Object.keys(localCatalogs).length > 0) {
+      return {
+        path: projectPath,
+        name: path.basename(projectRoot),
+        tasks: [],
+        taskTypes: {},
+        configurations: [],
+        dependencies: [],
+        versionCatalogs: localCatalogs,
+        extensions: [],
+      };
+    }
+    return undefined;
+  }
+
+  // Merge local catalogs (latest from disk) with evaluated catalogs
+  return {
+    ...project,
+    versionCatalogs: {
+      ...project.versionCatalogs,
+      ...localCatalogs,
+    },
+  };
 }
 
 function normalizePath(filePath: string): string {
