@@ -1103,6 +1103,41 @@ test("computes clean TOML alias for Version Catalog extraction", () => {
   );
 });
 
+test("strictly restricts completions on dot receivers (e.g. tasks. and rootProject.)", () => {
+  // 1. tasks.
+  const taskCompletions = getGradleCompletions("tasks.", undefined, [], "groovy");
+  assert.ok(taskCompletions.length > 0);
+
+  // Must contain TaskContainer methods
+  assert.ok(taskCompletions.some((c) => c.label === "named"));
+  assert.ok(taskCompletions.some((c) => c.label === "register"));
+  assert.ok(taskCompletions.some((c) => c.label === "withType"));
+  assert.ok(taskCompletions.some((c) => c.label === "configureEach"));
+
+  // Must contain standard tasks
+  assert.ok(taskCompletions.some((c) => c.label === "test"));
+  assert.ok(taskCompletions.some((c) => c.label === "build"));
+
+  // MUST NEVER contain top-level declarations
+  assert.equal(taskCompletions.some((c) => c.label === "allprojects"), false);
+  assert.equal(taskCompletions.some((c) => c.label === "dependencies"), false);
+  assert.equal(taskCompletions.some((c) => c.label === "configurations"), false);
+  assert.equal(taskCompletions.some((c) => c.label === "buildscript"), false);
+  assert.equal(taskCompletions.some((c) => c.label === "plugins"), false);
+  assert.equal(taskCompletions.some((c) => c.label === "repositories"), false);
+
+  // 2. rootProject.
+  const projectCompletions = getGradleCompletions("rootProject.", undefined, [], "groovy");
+  assert.ok(projectCompletions.length > 0);
+  assert.ok(projectCompletions.some((c) => c.label === "name"));
+  assert.ok(projectCompletions.some((c) => c.label === "group"));
+  assert.ok(projectCompletions.some((c) => c.label === "version"));
+
+  // MUST NOT suggest plugins block or buildscript block as properties of rootProject
+  assert.equal(projectCompletions.some((c) => c.label === "plugins"), false);
+  assert.equal(projectCompletions.some((c) => c.label === "buildscript"), false);
+});
+
 
 
 

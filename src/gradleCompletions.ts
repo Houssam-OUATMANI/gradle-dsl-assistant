@@ -68,6 +68,35 @@ const TOP_LEVEL: Entry[] = [
   ["gradle", "Access the Gradle build.", "property"],
 ];
 
+const PROJECT_ENTRIES: Entry[] = [
+  ["name", "The name of this project.", "property"],
+  ["group", "The group of this project.", "property"],
+  ["version", "The version of this project.", "property"],
+  ["description", "The description of this project.", "property"],
+  ["projectDir", "The directory containing the build script of this project.", "property"],
+  ["rootDir", "The root directory of this build.", "property"],
+  ["buildDir", "The build directory of this project.", "property"],
+  ["layout", "Access the project layout (buildDirectory, projectDirectory).", "property"],
+  ["tasks", "The tasks of this project.", "property"],
+  ["configurations", "The configurations of this project.", "property"],
+  ["dependencies", "The dependencies of this project.", "property"],
+  ["repositories", "The repositories of this project.", "property"],
+  ["extensions", "The extensions of this project.", "property"],
+  ["sourceSets", "The source sets of this project.", "property"],
+  ["allprojects", "Configure this project and each of its subprojects.", "method"],
+  ["subprojects", "Configure the subprojects of this project.", "method"],
+  ["afterEvaluate", "Execute an action after project evaluation.", "method"],
+  ["beforeEvaluate", "Execute an action before project evaluation.", "method"],
+  ["evaluationDependsOn", "Declare that this project evaluation depends on another.", "method"],
+  ["file", "Resolve a file path relative to the project directory.", "method"],
+  ["files", "Resolve a collection of file paths relative to the project directory.", "method"],
+  ["fileTree", "Create a file tree relative to the project directory.", "method"],
+  ["copy", "Copy files with a CopySpec.", "method"],
+  ["delete", "Delete files or directories.", "method"],
+  ["exec", "Execute an external process.", "method"],
+  ["findProject", "Find a project by path.", "method"],
+];
+
 const BLOCK_ENTRIES: Record<string, Entry[]> = {
   extensions: [
     ["configure", "Configure a project extension.", "method"],
@@ -426,16 +455,125 @@ export function getGradleCompletions(
   const currentLine = textBeforeCursor.slice(
     textBeforeCursor.lastIndexOf("\n") + 1,
   );
+
+  // Check if user is typing on a receiver object: e.g. "tasks.", "tasks.na", "rootProject.name", "java.tool"
+  const receiverMatch = currentLine.match(/(?:^|[^\w$])([A-Za-z_][\w$]*)\.\s*([\w$]*)$/);
+  const receiver = receiverMatch?.[1];
+
   const blocks = getOpenBlocks(textBeforeCursor);
   const activeBlock = [...blocks].reverse().find(Boolean);
   const results: GradleCompletion[] = [];
 
-  if (!activeBlock) {
+  // Suggest TOP_LEVEL only when NOT inside a block and NOT on a receiver dot
+  if (!activeBlock && !receiver) {
     results.push(...toCompletions(TOP_LEVEL));
   }
 
-  if (activeBlock && activeBlock !== "dependencies" && BLOCK_ENTRIES[activeBlock]) {
+  if (activeBlock && activeBlock !== "dependencies" && !receiver && BLOCK_ENTRIES[activeBlock]) {
     results.push(...toCompletions(BLOCK_ENTRIES[activeBlock]));
+  }
+
+  // Handle dot receiver completions with high specificity
+  if (receiver) {
+    if (receiver === "tasks") {
+      // 1. TaskContainer methods (named, register, withType, configureEach, etc.)
+      for (const [name, detail, kind] of BLOCK_ENTRIES.tasks) {
+        if (name === "register") {
+          results.push(
+            completion(
+              "register",
+              detail,
+              "method",
+              isKotlin ? 'register("${1:name}") {\n\t$0\n}' : "register('${1:name}') {\n\t$0\n}",
+              "snippet",
+              undefined,
+              "0-register",
+            ),
+          );
+        } else if (name === "named") {
+          results.push(
+            completion(
+              "named",
+              detail,
+              "method",
+              isKotlin ? 'named("${1:name}") {\n\t$0\n}' : "named('${1:name}') {\n\t$0\n}",
+              "snippet",
+              undefined,
+              "0-named",
+            ),
+          );
+        } else if (name === "withType") {
+          results.push(
+            completion(
+              "withType",
+              detail,
+              "method",
+              isKotlin ? "withType<${1:Type}>().configureEach {\n\t$0\n}" : "withType(${1:Type}).configureEach {\n\t$0\n}",
+              "snippet",
+              undefined,
+              "0-withType",
+            ),
+          );
+        } else if (name === "configureEach") {
+          results.push(
+            completion("configureEach", detail, "method", "configureEach {\n\t$0\n}", "snippet", undefined, "0-configureEach"),
+          );
+        } else {
+          results.push(completion(name, detail, kind ?? "method", name, "plain", undefined, `0-${name}`));
+        }
+      }
+
+      // 2. Project tasks directly accessible on tasks.<taskName>
+      const standardLifecycleTasks = [
+        "test", "build", "clean", "assemble", "check", "bootJar", "bootRun",
+        "jar", "classes", "testClasses", "compileJava", "processResources",
+        "compileTestJava", "processTestResources"
+      ];
+      const projectTasks = [...new Set([...standardLifecycleTasks, ...(project?.tasks ?? [])])];
+      for (const task of projectTasks) {
+        results.push(
+          completion(
+            task,
+            `Task in this project (${task})`,
+            "property",
+            `${task} {\n\t$0\n}`,
+            "snippet",
+            undefined,
+            `1-${task}`,
+          ),
+        );
+      }
+    } else if (receiver === "rootProject" || receiver === "project") {
+      results.push(...toCompletions(PROJECT_ENTRIES));
+    } else if (receiver === "java") {
+      results.push(...toCompletions(BLOCK_ENTRIES.java));
+    } else if (receiver === "sourceSets") {
+      results.push(...toCompletions(BLOCK_ENTRIES.sourceSets));
+    } else if (receiver === "configurations") {
+      results.push(...toCompletions(BLOCK_ENTRIES.configurations));
+      for (const config of project?.configurations ?? []) {
+        results.push(completion(config, "Configuration in this project", "property"));
+      }
+    } else if (receiver === "repositories") {
+      results.push(...toCompletions(BLOCK_ENTRIES.repositories));
+    } else if (receiver === "dependencies") {
+      results.push(...toCompletions(BLOCK_ENTRIES.dependencies));
+    } else if (receiver === "publishing") {
+      results.push(...toCompletions(BLOCK_ENTRIES.publishing));
+    } else if (receiver === "extensions") {
+      results.push(...toCompletions(BLOCK_ENTRIES.extensions));
+      for (const ext of project?.extensions ?? []) {
+        results.push(completion(ext, "Extension in this project", "property"));
+      }
+    } else if (receiver === "plugins") {
+      results.push(...toCompletions(BLOCK_ENTRIES.plugins));
+    } else if (receiver === "layout") {
+      results.push(
+        completion("buildDirectory", "Access the build output directory.", "property"),
+        completion("projectDirectory", "Access the project root directory.", "property"),
+        completion("settingsDirectory", "Access the settings root directory.", "property"),
+      );
+    }
   }
 
   // Plugins block completions
@@ -586,11 +724,6 @@ export function getGradleCompletions(
     }
   }
 
-  // Tasks accessors & methods
-  if (/\btasks\.\s*[\w]*$/.test(currentLine)) {
-    results.push(...toCompletions(BLOCK_ENTRIES.tasks));
-  }
-
   if (/tasks\.(?:named|register|getByName)(?:<[^>]+>)?\s*\(\s*['"][^'"]*$/.test(currentLine)) {
     results.push(
       ...(project?.tasks ?? []).map((task) =>
@@ -727,9 +860,14 @@ export function getGradleCompletionReplacementStart(
     }
   }
 
-  const wordPattern = /\btasks\.\s*[\w]*$/.test(currentLine)
-    ? /[\w]*$/
-    : /[\w.-]+$/;
+  // Any receiver like `tasks.`, `rootProject.`, `java.`, `configurations.`
+  const receiverMatch = currentLine.match(/(?:^|[^\w$])([A-Za-z_][\w$]*)\.\s*([\w$]*)$/);
+  if (receiverMatch) {
+    const memberPrefix = receiverMatch[2];
+    return currentLine.length - memberPrefix.length;
+  }
+
+  const wordPattern = /[\w.-]+$/;
   const wordPrefix = currentLine.match(wordPattern)?.[0] ?? "";
   return Math.max(0, currentLine.length - wordPrefix.length);
 }
@@ -741,6 +879,7 @@ function completion(
   insertText?: string,
   insertTextFormat?: "plain" | "snippet",
   filterText?: string,
+  sortText?: string,
 ): GradleCompletion {
   return {
     label,
@@ -748,7 +887,7 @@ function completion(
     insertText: insertText ?? label,
     insertTextFormat: insertTextFormat ?? "plain",
     kind,
-    sortText: `${kind === "module" ? "0" : "1"}-${label}`,
+    sortText: sortText ?? `${kind === "module" ? "0" : "1"}-${label}`,
     ...(filterText ? { filterText } : {}),
   };
 }

@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.5.0] - 2026-11-27
+
+### Added
+- **High-Relevance Maven Central Search Engine**:
+  - Intelligent popularity and adoption re-ranking: scores search candidates based on publication volume (`versionCount`), preferred packaging (`jar`/`bundle` over `pom`), and canonical ecosystem group IDs (`org.springframework`, `io.jsonwebtoken`, `org.postgresql`, `com.google`, `org.apache`, `com.fasterxml.jackson`, etc.).
+  - Built-in developer alias resolver for common search shortcuts: `postgres` / `postgresql` ➔ `org.postgresql:postgresql`, `mysql` ➔ `com.mysql:mysql-connector-j`, `sqlite` ➔ `org.xerial:sqlite-jdbc`, `jwt` / `jjwt` ➔ `io.jsonwebtoken:jjwt-api`, `spring-web` ➔ `org.springframework.boot:spring-boot-starter-web`, `lombok`, `junit5`, etc.
+  - Robust multi-term search support (e.g., `spring web`, `testcontainers postgres`) with sanitized Solr queries and zero HTTP 400 Bad Request errors.
+  - Dépriorisation of obscure `org.webjars` and mirror packages unless specifically queried.
+- **Dependency Update CodeLens & 1-Click Upgrade**:
+  - Live inspection of declared dependencies in `build.gradle` and `build.gradle.kts`.
+  - Semantic version comparison against latest published Maven Central releases.
+  - Unobtrusive inline CodeLens displayed above outdated dependencies: `▲ <latestVersion> available (Update)`.
+  - Interactive one-click update applying workspace edits directly to the active document.
+- **Real-Time Gradle DSL Diagnostics & Linter**:
+  - **Kotlin DSL (`.gradle.kts`) Syntax Guards**: Flags invalid single-quoted strings `'...'` (reserved for `Char` literals) and unparenthesized function calls (e.g. `implementation "..."`) with instant Quick Fixes.
+  - **Deprecated Configuration Detection**: Detects obsolete Gradle configurations (`compile`, `testCompile`, `runtime` removed in Gradle 7+) with automatic migration to `implementation`, `testImplementation`, and `runtimeOnly`.
+  - **Version Catalog Validation**: Validates `libs.<accessor>` references against active `gradle/*.versions.toml` files, flagging unresolved accessors with fuzzy correction suggestions (e.g., `Did you mean 'libs.spring.boot.starter.web'?`).
+- **Automated Refactorings & Code Actions**:
+  - **Extract to Version Catalog** (`RefactorExtract`): Lightbulb / Code Action on any dependency coordinate to automatically add it to `gradle/libs.versions.toml` under `[libraries]` and replace the string in the build script with `libs.<accessor>`.
+  - **Syntax Conversion** (`RefactorRewrite`): One-click conversion between Groovy DSL and Kotlin DSL dependency declaration syntaxes.
+- **Dedicated Project Receivers**:
+  - Added dedicated member and property completions for `rootProject.` and `project.` (`name`, `group`, `version`, `projectDir`, `buildDir`, `rootDir`, `layout`, etc.).
+
+### Fixed
+- **Strict Contextual Dot Receiver Completions (`tasks.`)**:
+  - Fixed an issue where typing `tasks.` erroneously suggested top-level Project declarations (`allprojects`, `application`, `buildscript`, `configurations`, `dependencies`, `repositories`, etc.).
+  - Typing `tasks.` now strictly limits suggestions to `TaskContainer` methods (`register`, `named`, `withType`, `configureEach`, `matching`, `create`, `getByName`, `findByName`, `getByPath`, `replace`) and known project tasks (`test`, `build`, `clean`, `bootJar`, etc.).
+  - Added idiomatic snippet completions for `register`, `named`, and `withType` tailored to both Groovy and Kotlin DSL.
+
+---
+
 ## [0.4.0] - 2026-11-16
 
 ### Added
