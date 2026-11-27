@@ -51,11 +51,33 @@
         "command": "gradleDslAssistant.addDependency",
         "title": "Add Dependency from Maven Central...",
         "category": "Gradle DSL Assistant"
+      },
+      {
+        "command": "gradle-groovy.updateDependencyVersion",
+        "title": "Update Dependency Version",
+        "category": "Gradle DSL Assistant"
+      },
+      {
+        "command": "gradle-groovy.extractToVersionCatalog",
+        "title": "Extract Dependency to Version Catalog",
+        "category": "Gradle DSL Assistant"
       }
     ],
     "configuration": {
       "title": "Gradle DSL Assistant",
       "properties": {
+        "gradleDslAssistant.enableCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Show inline CodeLens update hints directly above dependencies in Gradle scripts."
+        },
+        "gradleDslAssistant.enableLinting": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "markdownDescription": "Enable real-time Gradle DSL diagnostics, linting, and quick fixes."
+        },
         "gradleDslAssistant.autoSync": {
           "type": "boolean",
           "default": true,

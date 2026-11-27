@@ -108,7 +108,7 @@ function promptForMavenArtifact(): Promise<MavenArtifact | undefined> {
       artifacts.map((artifact) => ({
         label: `${artifact.group}:${artifact.artifact}`,
         description: artifact.latestVersion,
-        detail: `Packaging: ${artifact.packaging} • Latest on Maven Central`,
+        detail: `Packaging: ${artifact.packaging}${artifact.versionCount ? ` • ${artifact.versionCount} published versions` : ""} • Maven Central`,
         artifact,
       }));
 

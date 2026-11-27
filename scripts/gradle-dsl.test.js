@@ -3,6 +3,75 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const Module = require("node:module");
+
+// VSCode mock for lightweight Node unit test runner
+const originalRequire = Module.prototype.require;
+Module.prototype.require = function (id) {
+  if (id === "vscode") {
+    return {
+      DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+      Diagnostic: class Diagnostic {
+        constructor(range, message, severity) {
+          this.range = range;
+          this.message = message;
+          this.severity = severity;
+        }
+      },
+      Range: class Range {
+        constructor(startLine, startCharacter, endLine, endCharacter) {
+          this.start = { line: startLine, character: startCharacter };
+          this.end = { line: endLine, character: endCharacter };
+        }
+      },
+      Position: class Position {
+        constructor(line, character) {
+          this.line = line;
+          this.character = character;
+        }
+      },
+      CodeActionKind: {
+        QuickFix: "quickfix",
+        RefactorExtract: "refactor.extract",
+        RefactorRewrite: "refactor.rewrite",
+      },
+      CodeAction: class CodeAction {
+        constructor(title, kind) {
+          this.title = title;
+          this.kind = kind;
+        }
+      },
+      CodeLens: class CodeLens {
+        constructor(range, command) {
+          this.range = range;
+          this.command = command;
+        }
+      },
+      WorkspaceEdit: class WorkspaceEdit {
+        constructor() {
+          this.edits = [];
+        }
+        replace(uri, range, newText) {
+          this.edits.push({ uri, range, newText });
+        }
+      },
+      languages: {
+        createDiagnosticCollection: () => ({
+          set() {},
+          delete() {},
+          dispose() {},
+        }),
+      },
+      EventEmitter: class EventEmitter {
+        constructor() {
+          this.event = () => {};
+        }
+        fire() {}
+      },
+    };
+  }
+  return originalRequire.apply(this, arguments);
+};
 const manifest = require("../package.json");
 const {
   findGradleProjectRoot,
@@ -17,7 +86,20 @@ const {
   getCachedMavenSuggestions,
   parseDependencyQuery,
   searchMavenCentral,
+  rankMavenArtifacts,
+  DEV_QUERY_ALIASES,
 } = require("../out/mavenCentral.js");
+const {
+  parseDeclaredDependencies,
+  isNewerVersion,
+} = require("../out/dependencyUpdateCodeLens.js");
+const {
+  lintGradleDocument,
+  DIAGNOSTIC_CODES,
+} = require("../out/gradleDiagnostics.js");
+const {
+  computeTomlAlias,
+} = require("../out/gradleCodeActions.js");
 const {
   parseVersionCatalogToml,
   loadLocalVersionCatalogs,
@@ -908,6 +990,119 @@ test("provides exhaustive Gradle DSL documentation for core blocks, keywords, an
   assert.ok(GRADLE_DSL_DOCS.bootJar);
   assert.ok(GRADLE_DSL_DOCS.bootRun);
 });
+
+test("re-ranks Maven Central results based on popular adoption and dev aliases", () => {
+  const rawResults = [
+    { group: "com.ibeetl", artifact: "postgres", latestVersion: "3.22.0", packaging: "jar", versionCount: 10 },
+    { group: "org.webjars.npm", artifact: "postgres-array", latestVersion: "2.0.0", packaging: "jar", versionCount: 1 },
+    { group: "org.postgresql", artifact: "postgresql", latestVersion: "42.7.7", packaging: "jar", versionCount: 196 },
+    { group: "net.piotrturski.testegration", artifact: "postgres", latestVersion: "0.0.2", packaging: "jar", versionCount: 1 },
+  ];
+
+  const ranked = rankMavenArtifacts(rawResults, "postgres");
+  assert.equal(ranked[0].group, "org.postgresql");
+  assert.equal(ranked[0].artifact, "postgresql");
+  assert.equal(ranked[0].latestVersion, "42.7.7");
+
+  // Verify alias mappings exist for common developer intents
+  assert.ok(DEV_QUERY_ALIASES.postgres);
+  assert.ok(DEV_QUERY_ALIASES.mysql);
+  assert.ok(DEV_QUERY_ALIASES.sqlite);
+  assert.ok(DEV_QUERY_ALIASES.jjwt);
+  assert.ok(DEV_QUERY_ALIASES.lombok);
+  assert.ok(DEV_QUERY_ALIASES["spring-web"]);
+});
+
+test("parses declared dependencies and compares semantic versions for CodeLens", () => {
+  const groovyScript = [
+    "dependencies {",
+    "    implementation 'org.postgresql:postgresql:42.5.0'",
+    "    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.0'",
+    "    compileOnly('org.projectlombok:lombok:1.18.30')",
+    "}",
+  ].join("\n");
+
+  const parsed = parseDeclaredDependencies(groovyScript, "groovy");
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].group, "org.postgresql");
+  assert.equal(parsed[0].artifact, "postgresql");
+  assert.equal(parsed[0].version, "42.5.0");
+  assert.equal(parsed[0].configuration, "implementation");
+
+  // Version comparison
+  assert.equal(isNewerVersion("42.5.0", "42.7.7"), true);
+  assert.equal(isNewerVersion("42.7.7", "42.5.0"), false);
+  assert.equal(isNewerVersion("42.7.7", "42.7.7"), false);
+  assert.equal(isNewerVersion("3.3.0", "3.4.3"), true);
+  assert.equal(isNewerVersion("1.0.0-RELEASE", "1.0.1-RELEASE"), true);
+});
+
+test("detects Kotlin DSL syntax errors (single quotes, missing parens)", () => {
+  const kotlinScript = [
+    "plugins {",
+    "    id('org.springframework.boot') version '3.4.0'",
+    "}",
+    "dependencies {",
+    "    implementation 'org.postgresql:postgresql:42.7.7'",
+    '    implementation "com.google.guava:guava:33.0.0"',
+    "}",
+  ].join("\n");
+
+  const problems = lintGradleDocument(kotlinScript, "kotlin");
+  assert.ok(problems.length >= 2);
+
+  const singleQuoteProb = problems.find(
+    (p) => p.code === DIAGNOSTIC_CODES.KOTLIN_SINGLE_QUOTE,
+  );
+  assert.ok(singleQuoteProb);
+
+  const missingParensProb = problems.find(
+    (p) => p.code === DIAGNOSTIC_CODES.KOTLIN_MISSING_PARENS,
+  );
+  assert.ok(missingParensProb);
+});
+
+test("detects deprecated configurations and unresolved Version Catalog accessors", () => {
+  const script = [
+    "dependencies {",
+    "    compile 'org.apache.commons:commons-lang3:3.12.0'",
+    "    testCompile 'junit:junit:4.13.2'",
+    "    implementation libs.unknown.spring.cloud",
+    "}",
+  ].join("\n");
+
+  const fakeCatalog = {
+    libraries: ["spring-boot-starter-web", "junit-jupiter"],
+    plugins: ["spring-boot"],
+    bundles: [],
+    versions: [],
+  };
+
+  const problems = lintGradleDocument(script, "groovy", [fakeCatalog]);
+  const deprecatedCompile = problems.find(
+    (p) => p.code === DIAGNOSTIC_CODES.DEPRECATED_CONFIGURATION,
+  );
+  assert.ok(deprecatedCompile);
+  assert.ok(deprecatedCompile.message.includes("removed in Gradle 7"));
+
+  const unresolved = problems.find(
+    (p) => p.code === DIAGNOSTIC_CODES.UNRESOLVED_CATALOG_ACCESSOR,
+  );
+  assert.ok(unresolved);
+});
+
+test("computes clean TOML alias for Version Catalog extraction", () => {
+  assert.equal(computeTomlAlias("postgresql", "org.postgresql"), "postgresql");
+  assert.equal(
+    computeTomlAlias("spring-boot-starter-web", "org.springframework.boot"),
+    "spring-boot-web",
+  );
+  assert.equal(
+    computeTomlAlias("commons-lang3", "org.apache.commons"),
+    "commons-lang3",
+  );
+});
+
 
 
 

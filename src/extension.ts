@@ -22,6 +22,15 @@ import { GradleDefinitionProvider } from "./gradleDefinition";
 import { GradleStatusBar } from "./statusBar";
 import { loadLocalVersionCatalogs } from "./versionCatalogParser";
 import { executeAddDependencyCommand } from "./addDependencyCommand";
+import {
+  GradleDependencyCodeLensProvider,
+  executeUpdateDependencyVersion,
+} from "./dependencyUpdateCodeLens";
+import { GradleDiagnosticsManager } from "./gradleDiagnostics";
+import {
+  GradleCodeActionProvider,
+  executeExtractToVersionCatalog,
+} from "./gradleCodeActions";
 
 let outputChannel: vscode.OutputChannel | undefined;
 let statusBar: GradleStatusBar | undefined;
@@ -289,17 +298,106 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
+  const codeLensProvider = new GradleDependencyCodeLensProvider();
+  const codeLensRegistration = vscode.languages.registerCodeLensProvider(
+    languageFilters,
+    codeLensProvider,
+  );
+
+  const codeActionProvider = new GradleCodeActionProvider();
+  const codeActionRegistration = vscode.languages.registerCodeActionsProvider(
+    languageFilters,
+    codeActionProvider,
+    {
+      providedCodeActionKinds: GradleCodeActionProvider.providedCodeActionKinds,
+    },
+  );
+
+  const diagnosticsManager = new GradleDiagnosticsManager();
+
+  const runLint = (doc: vscode.TextDocument): void => {
+    if (!isGradleBuildScript(doc.uri.fsPath)) {
+      return;
+    }
+    const enabled = vscode.workspace
+      .getConfiguration("gradleDslAssistant", doc.uri)
+      .get("enableLinting", true);
+    if (!enabled) {
+      diagnosticsManager.clear(doc.uri);
+      return;
+    }
+    const root = getProjectRoot(doc.uri);
+    const catalogMap = root ? localVersionCatalogs.get(normalizePath(root)) : undefined;
+    const catalogs = catalogMap ? Object.values(catalogMap) : undefined;
+    diagnosticsManager.updateDiagnostics(doc, catalogs);
+  };
+
+  const lintOpenListener = vscode.workspace.onDidOpenTextDocument(runLint);
+  const lintChangeListener = vscode.workspace.onDidChangeTextDocument(({ document }) =>
+    runLint(document),
+  );
+  const lintCloseListener = vscode.workspace.onDidCloseTextDocument((doc) =>
+    diagnosticsManager.clear(doc.uri),
+  );
+
+  // Lint currently open documents
+  vscode.workspace.textDocuments.forEach(runLint);
+
+  const updateDependencyCommand = vscode.commands.registerCommand(
+    "gradle-groovy.updateDependencyVersion",
+    async (
+      uri: vscode.Uri,
+      range: vscode.Range,
+      newVersion: string,
+      group?: string,
+      artifact?: string,
+    ) => {
+      await executeUpdateDependencyVersion(uri, range, newVersion, group, artifact);
+    },
+  );
+
+  const extractCatalogCommand = vscode.commands.registerCommand(
+    "gradle-groovy.extractToVersionCatalog",
+    async (
+      buildDocUri: vscode.Uri,
+      coordRange: vscode.Range,
+      group: string,
+      artifact: string,
+      version: string,
+      tomlAlias: string,
+      catalogAccessor: string,
+    ) => {
+      await executeExtractToVersionCatalog(
+        buildDocUri,
+        coordRange,
+        group,
+        artifact,
+        version,
+        tomlAlias,
+        catalogAccessor,
+      );
+    },
+  );
+
   context.subscriptions.push(
     completionProvider,
     hoverProvider,
     definitionProvider,
+    codeLensRegistration,
+    codeActionRegistration,
+    diagnosticsManager,
     refreshCommand,
     addDependencyCommand,
+    updateDependencyCommand,
+    extractCatalogCommand,
     configurationListener,
     buildFileWatcher,
     ...fileListeners,
     trustListener,
     mavenSuggestionListener,
+    lintOpenListener,
+    lintChangeListener,
+    lintCloseListener,
   );
 
   if (isAutoSyncEnabled()) {
