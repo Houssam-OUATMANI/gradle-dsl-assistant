@@ -2,6 +2,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { DIAGNOSTIC_CODES } from "./gradleDiagnostics";
 import { isGradleBuildScript, detectScriptType } from "./gradleCompletions";
+import { findGradleProjectRoot } from "./gradleModel";
 
 export class GradleCodeActionProvider implements vscode.CodeActionProvider {
   public static readonly providedCodeActionKinds = [
@@ -135,7 +136,7 @@ export class GradleCodeActionProvider implements vscode.CodeActionProvider {
 
         extractAction.command = {
           title: "Extract to Version Catalog",
-          command: "gradle-groovy.extractToVersionCatalog",
+          command: "gradleDslAssistant.extractToVersionCatalog",
           arguments: [
             document.uri,
             coordRange,
@@ -213,50 +214,74 @@ export async function executeExtractToVersionCatalog(
   catalogAccessor: string,
 ): Promise<void> {
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(buildDocUri);
-  if (!workspaceFolder) {
+  const gradleRoot = workspaceFolder
+    ? (findGradleProjectRoot(
+        path.dirname(buildDocUri.fsPath),
+        workspaceFolder.uri.fsPath,
+      ) ?? workspaceFolder.uri.fsPath)
+    : undefined;
+  if (!gradleRoot) {
     vscode.window.showErrorMessage(
-      "Cannot extract to version catalog: No workspace folder found.",
+      "Cannot extract to version catalog: No Gradle project root or workspace folder found.",
     );
     return;
   }
 
-  const catalogUri = vscode.Uri.file(
-    path.join(workspaceFolder.uri.fsPath, "gradle", "libs.versions.toml"),
-  );
+  const gradleDir = path.join(gradleRoot, "gradle");
+  const catalogUri = vscode.Uri.file(path.join(gradleDir, "libs.versions.toml"));
 
   let existingToml = "";
   try {
     const raw = await vscode.workspace.fs.readFile(catalogUri);
     existingToml = Buffer.from(raw).toString("utf8");
   } catch {
-    // File doesn't exist yet, we will create it with standard headers
+    // File doesn't exist yet, ensure directory exists and initialize standard headers
+    await vscode.workspace.fs.createDirectory(vscode.Uri.file(gradleDir));
     existingToml = "[versions]\n\n[libraries]\n\n[plugins]\n";
   }
 
-  const tomlEntry = `${tomlAlias} = { module = "${group}:${artifact}", version = "${version}" }`;
+  const moduleCoord = `${group}:${artifact}`;
+  const aliasPattern = new RegExp(`^\\s*${tomlAlias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`, "m");
+  let finalAlias = tomlAlias;
+  let finalAccessor = catalogAccessor;
+  let shouldInsertEntry = true;
 
-  let updatedToml = "";
-  if (existingToml.includes(`[libraries]`)) {
-    updatedToml = existingToml.replace(
-      /(\[libraries\][^\r\n]*)/,
-      `$1\n${tomlEntry}`,
-    );
-  } else {
-    updatedToml = `${existingToml.trim()}\n\n[libraries]\n${tomlEntry}\n`;
+  if (aliasPattern.test(existingToml)) {
+    if (existingToml.includes(`"${moduleCoord}"`)) {
+      // Same module already defined under this alias; reuse it
+      shouldInsertEntry = false;
+    } else {
+      // Collision with a different module: prefix with last segment of groupId
+      const groupTail = group.split(".").at(-1)?.toLowerCase().replace(/[^a-z0-9_-]/g, "-") || "lib";
+      finalAlias = `${groupTail}-${tomlAlias}`;
+      finalAccessor = finalAlias.replace(/[-_.]+/g, ".");
+    }
   }
 
-  // 1. Write updated TOML
-  await vscode.workspace.fs.writeFile(
-    catalogUri,
-    Buffer.from(updatedToml, "utf8"),
-  );
+  if (shouldInsertEntry) {
+    const tomlEntry = `${finalAlias} = { module = "${moduleCoord}", version = "${version}" }`;
+    let updatedToml = "";
+    if (existingToml.includes("[libraries]")) {
+      updatedToml = existingToml.replace(
+        /(\[libraries\][^\r\n]*)/,
+        `$1\n${tomlEntry}`,
+      );
+    } else {
+      updatedToml = `${existingToml.trim()}\n\n[libraries]\n${tomlEntry}\n`;
+    }
 
-  // 2. Replace coordinate in build script with libs.<accessor>
+    await vscode.workspace.fs.writeFile(
+      catalogUri,
+      Buffer.from(updatedToml, "utf8"),
+    );
+  }
+
+  // Replace coordinate in build script with libs.<accessor>
   const edit = new vscode.WorkspaceEdit();
-  edit.replace(buildDocUri, coordRange, `libs.${catalogAccessor}`);
+  edit.replace(buildDocUri, coordRange, `libs.${finalAccessor}`);
   await vscode.workspace.applyEdit(edit);
 
   vscode.window.showInformationMessage(
-    `Extracted ${group}:${artifact}:${version} to libs.${catalogAccessor} in gradle/libs.versions.toml.`,
+    `Extracted ${moduleCoord}:${version} to libs.${finalAccessor} in gradle/libs.versions.toml.`,
   );
 }

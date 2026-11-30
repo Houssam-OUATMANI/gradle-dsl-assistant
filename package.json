@@ -53,16 +53,28 @@
         "category": "Gradle DSL Assistant"
       },
       {
-        "command": "gradle-groovy.updateDependencyVersion",
+        "command": "gradleDslAssistant.updateDependencyVersion",
         "title": "Update Dependency Version",
         "category": "Gradle DSL Assistant"
       },
       {
-        "command": "gradle-groovy.extractToVersionCatalog",
+        "command": "gradleDslAssistant.extractToVersionCatalog",
         "title": "Extract Dependency to Version Catalog",
         "category": "Gradle DSL Assistant"
       }
     ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "gradleDslAssistant.updateDependencyVersion",
+          "when": "false"
+        },
+        {
+          "command": "gradleDslAssistant.extractToVersionCatalog",
+          "when": "false"
+        }
+      ]
+    },
     "configuration": {
       "title": "Gradle DSL Assistant",
       "properties": {

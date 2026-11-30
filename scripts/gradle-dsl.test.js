@@ -81,6 +81,7 @@ const {
   getGradleCompletionReplacementStart,
   getGradleCompletions,
   isGradleBuildScript,
+  isGradleSettingsScript,
 } = require("../out/gradleCompletions.js");
 const {
   getCachedMavenSuggestions,
@@ -1136,6 +1137,80 @@ test("strictly restricts completions on dot receivers (e.g. tasks. and rootProje
   // MUST NOT suggest plugins block or buildscript block as properties of rootProject
   assert.equal(projectCompletions.some((c) => c.label === "plugins"), false);
   assert.equal(projectCompletions.some((c) => c.label === "buildscript"), false);
+});
+
+test("specializes root completions for settings.gradle(.kts)", () => {
+  assert.equal(isGradleSettingsScript("settings.gradle"), true);
+  assert.equal(isGradleSettingsScript("project/settings.gradle.kts"), true);
+  assert.equal(isGradleSettingsScript("build.gradle.kts"), false);
+
+  const settingsRoot = getGradleCompletions("", undefined, [], "kotlin", "settings");
+  assert.ok(settingsRoot.some((c) => c.label === "rootProject"));
+  assert.ok(settingsRoot.some((c) => c.label === "include"));
+  assert.ok(settingsRoot.some((c) => c.label === "pluginManagement"));
+  assert.ok(settingsRoot.some((c) => c.label === "dependencyResolutionManagement"));
+  assert.equal(settingsRoot.some((c) => c.label === "dependencies"), false);
+  assert.equal(settingsRoot.some((c) => c.label === "java"), false);
+});
+
+test("supports chained dot receivers and Android/KMP DSL blocks", () => {
+  const toolchain = getGradleCompletions("java.toolchain.", undefined, [], "kotlin");
+  assert.ok(toolchain.some((c) => c.label === "languageVersion"));
+  assert.ok(toolchain.some((c) => c.label === "vendor"));
+  assert.equal(toolchain.some((c) => c.label === "allprojects"), false);
+
+  const buildDir = getGradleCompletions("layout.buildDirectory.", undefined, [], "kotlin");
+  assert.ok(buildDir.some((c) => c.label === "dir"));
+  assert.ok(buildDir.some((c) => c.label === "file"));
+
+  const taskChained = getGradleCompletions('tasks.named("test").', undefined, [], "kotlin");
+  assert.ok(taskChained.some((c) => c.label === "configure"));
+  assert.equal(taskChained.some((c) => c.label === "allprojects"), false);
+  assert.equal(getGradleCompletionReplacementStart('tasks.named("test").co'), 20);
+
+  const androidBlock = getGradleCompletions("android {\n    ", undefined, [], "kotlin");
+  assert.ok(androidBlock.some((c) => c.label === "compileSdk"));
+  assert.ok(androidBlock.some((c) => c.label === "defaultConfig"));
+  assert.ok(androidBlock.some((c) => c.label === "buildTypes"));
+
+  const kotlinBlock = getGradleCompletions("kotlin {\n    ", undefined, [], "kotlin");
+  assert.ok(kotlinBlock.some((c) => c.label === "jvmToolchain"));
+  assert.ok(kotlinBlock.some((c) => c.label === "sourceSets"));
+
+  assert.ok(GRADLE_DSL_DOCS.android);
+  assert.ok(GRADLE_DSL_DOCS.defaultConfig);
+  assert.ok(GRADLE_DSL_DOCS.buildFeatures);
+  assert.ok(GRADLE_DSL_DOCS.kotlin);
+  assert.ok(GRADLE_DSL_DOCS.jvmToolchain);
+});
+
+test("ignores block comments in linter and catches Kotlin single quotes in settings.gradle.kts", () => {
+  const ktsWithComments = [
+    "/*",
+    " * compile 'ignored:in-comment:1.0'",
+    " */",
+    "rootProject.name = 'my-app'",
+    'val sep = \',\'',
+  ].join("\n");
+
+  const problems = lintGradleDocument(ktsWithComments, "kotlin");
+  assert.equal(
+    problems.some((p) => p.code === DIAGNOSTIC_CODES.DEPRECATED_CONFIGURATION),
+    false,
+  );
+  const singleQuotes = problems.filter(
+    (p) => p.code === DIAGNOSTIC_CODES.KOTLIN_SINGLE_QUOTE,
+  );
+  assert.equal(singleQuotes.length, 1);
+  assert.equal(singleQuotes[0].line, 3);
+});
+
+test("uses consistent gradleDslAssistant.* command IDs and hides internal commands from palette", () => {
+  const commandIds = manifest.contributes.commands.map((c) => c.command);
+  assert.ok(commandIds.every((id) => id.startsWith("gradleDslAssistant.")));
+  const hidden = manifest.contributes.menus.commandPalette.map((m) => m.command);
+  assert.ok(hidden.includes("gradleDslAssistant.updateDependencyVersion"));
+  assert.ok(hidden.includes("gradleDslAssistant.extractToVersionCatalog"));
 });
 
 

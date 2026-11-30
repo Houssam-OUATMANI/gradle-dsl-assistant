@@ -115,12 +115,35 @@ export class GradleDependencyCodeLensProvider
 {
   private _onDidChangeCodeLenses = new vscode.EventEmitter<void>();
   public readonly onDidChangeCodeLenses = this._onDidChangeCodeLenses.event;
+  private pendingLookups = new Set<string>();
+  private refreshTimer: NodeJS.Timeout | undefined;
+
+  public refresh(): void {
+    this._onDidChangeCodeLenses.fire();
+  }
+
+  private scheduleRefresh(): void {
+    if (this.refreshTimer) {
+      return;
+    }
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = undefined;
+      this._onDidChangeCodeLenses.fire();
+    }, 250);
+  }
 
   public async provideCodeLenses(
     document: vscode.TextDocument,
     token: vscode.CancellationToken,
   ): Promise<vscode.CodeLens[]> {
     if (!isGradleBuildScript(document.uri.fsPath)) {
+      return [];
+    }
+
+    const enabled = vscode.workspace
+      .getConfiguration("gradleDslAssistant", document.uri)
+      .get("enableCodeLens", true);
+    if (!enabled) {
       return [];
     }
 
@@ -133,10 +156,11 @@ export class GradleDependencyCodeLensProvider
         break;
       }
       const key = `${dep.group}:${dep.artifact}`;
-      let latest = knownLatestVersions.get(key);
+      const latest = knownLatestVersions.get(key);
 
-      if (!latest) {
-        // Query Maven Central asynchronously in background and cache
+      if (!latest && !this.pendingLookups.has(key)) {
+        this.pendingLookups.add(key);
+        // Query Maven Central asynchronously in background and batch refresh
         searchMavenCentral(
           {
             coordinatePrefix: key,
@@ -152,10 +176,13 @@ export class GradleDependencyCodeLensProvider
             );
             if (found && found.latestVersion) {
               knownLatestVersions.set(key, found.latestVersion);
-              this._onDidChangeCodeLenses.fire();
+              this.scheduleRefresh();
             }
           })
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => {
+            this.pendingLookups.delete(key);
+          });
       }
 
       if (latest && isNewerVersion(dep.version, latest)) {
@@ -171,7 +198,7 @@ export class GradleDependencyCodeLensProvider
         const lens = new vscode.CodeLens(lineRange, {
           title: `▲ ${latest} available (Update)`,
           tooltip: `Update ${dep.group}:${dep.artifact} from ${dep.version} to ${latest}`,
-          command: "gradle-groovy.updateDependencyVersion",
+          command: "gradleDslAssistant.updateDependencyVersion",
           arguments: [document.uri, versionRange, latest, dep.group, dep.artifact],
         });
         lenses.push(lens);

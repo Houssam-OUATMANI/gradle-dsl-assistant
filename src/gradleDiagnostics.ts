@@ -53,54 +53,71 @@ export function lintGradleDocument(
     }
   }
 
+  let inBlockComment = false;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const trimmed = line.trim();
 
-    // Ignore comment lines
-    if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("/*")) {
+    if (inBlockComment) {
+      if (trimmed.includes("*/")) {
+        inBlockComment = false;
+      }
       continue;
     }
 
+    if (trimmed.startsWith("/*")) {
+      if (!trimmed.includes("*/", 2)) {
+        inBlockComment = true;
+      }
+      continue;
+    }
+
+    // Ignore line comments
+    if (trimmed.startsWith("//") || trimmed.startsWith("*")) {
+      continue;
+    }
+
+    // Strip trailing // comment outside quotes for safer matching
+    const codePart = stripTrailingLineComment(line);
+
     // 1. Kotlin DSL specific checks
     if (scriptType === "kotlin") {
-      // 1.a Single quotes in dependencies or plugin blocks
-      // e.g. implementation 'org.example:foo:1.0' or id 'org.springframework.boot'
-      const singleQuoteDepMatch =
-        /(?:^|[^\w$.])(implementation|api|testImplementation|compileOnly|runtimeOnly|testCompileOnly|testRuntimeOnly|annotationProcessor|id)\s*\(?\s*'([^']+)'\s*\)?/.exec(
-          line,
-        );
-      if (singleQuoteDepMatch) {
-        const fullMatch = singleQuoteDepMatch[0];
-        const quoteContent = singleQuoteDepMatch[2];
-        const quoteStart = line.indexOf(`'${quoteContent}'`, singleQuoteDepMatch.index);
-        if (quoteStart !== -1) {
-          problems.push({
-            line: i,
-            startChar: quoteStart,
-            endChar: quoteStart + quoteContent.length + 2,
-            message:
-              "Kotlin DSL requires double quotes for strings. Single quotes are reserved for Char literals.",
-            code: DIAGNOSTIC_CODES.KOTLIN_SINGLE_QUOTE,
-            severity: vscode.DiagnosticSeverity.Warning,
-            data: { originalString: quoteContent },
-          });
+      // 1.a Multi-character single-quoted strings in Kotlin DSL (Char literals only allow 1 char)
+      const singleQuoteRegex = /'([^'\\]|\\.){2,}'/g;
+      // Only check outside double-quoted strings
+      let sqMatch: RegExpExecArray | null;
+      while ((sqMatch = singleQuoteRegex.exec(codePart)) !== null) {
+        if (isInsideDoubleQuotes(codePart, sqMatch.index)) {
+          continue;
         }
+        const rawLiteral = sqMatch[0];
+        const quoteContent = rawLiteral.slice(1, -1);
+        problems.push({
+          line: i,
+          startChar: sqMatch.index,
+          endChar: sqMatch.index + rawLiteral.length,
+          message:
+            "Kotlin DSL requires double quotes for strings. Single quotes are reserved for Char literals.",
+          code: DIAGNOSTIC_CODES.KOTLIN_SINGLE_QUOTE,
+          severity: vscode.DiagnosticSeverity.Warning,
+          data: { originalString: quoteContent },
+        });
       }
 
       // 1.b Missing parentheses on configuration calls in Kotlin DSL
       // e.g. implementation "org.example:foo:1.0" (without parens)
       const missingParensMatch =
         /(?:^|[^\w$.])(implementation|api|testImplementation|compileOnly|runtimeOnly|testCompileOnly|testRuntimeOnly|annotationProcessor)\s+(['"])([^'"]+)\2(?!\s*\))/.exec(
-          line,
+          codePart,
         );
-      if (missingParensMatch && !line.includes("(")) {
+      if (missingParensMatch && !codePart.includes("(")) {
         const configName = missingParensMatch[1];
-        const matchStart = line.indexOf(configName);
+        const matchStart = codePart.indexOf(configName);
         problems.push({
           line: i,
           startChar: matchStart,
-          endChar: line.length,
+          endChar: codePart.length,
           message: `In Kotlin DSL, configurations are function calls: ${configName}("${missingParensMatch[3]}").`,
           code: DIAGNOSTIC_CODES.KOTLIN_MISSING_PARENS,
           severity: vscode.DiagnosticSeverity.Warning,
@@ -114,10 +131,10 @@ export function lintGradleDocument(
 
     // 2. Deprecated Gradle configurations (both Groovy & Kotlin)
     for (const [deprecatedConfig, modernConfig] of Object.entries(DEPRECATED_CONFIGS)) {
-      const depMatch = new RegExp(`(?:^|[^\\w$.])(${deprecatedConfig})\\s*(?:\\(|\\s+)(['"])`).exec(line);
+      const depMatch = new RegExp(`(?:^|[^\\w$.])(${deprecatedConfig})\\s*(?:\\(|\\s+)(['"])`).exec(codePart);
       if (depMatch) {
         const configName = depMatch[1];
-        const startChar = line.indexOf(configName);
+        const startChar = codePart.indexOf(configName);
         problems.push({
           line: i,
           startChar,
@@ -137,7 +154,10 @@ export function lintGradleDocument(
     if (validCatalogAccessors.size > 0) {
       const accessorMatch = /\blibs\.([a-zA-Z0-9_.]+)\b/g;
       let m: RegExpExecArray | null;
-      while ((m = accessorMatch.exec(line)) !== null) {
+      while ((m = accessorMatch.exec(codePart)) !== null) {
+        if (isInsideQuotes(codePart, m.index)) {
+          continue;
+        }
         const fullAccessor = `libs.${m[1]}`;
         if (!validCatalogAccessors.has(fullAccessor)) {
           // Find closest suggestion
@@ -160,6 +180,60 @@ export function lintGradleDocument(
   }
 
   return problems;
+}
+
+function stripTrailingLineComment(line: string): string {
+  let quote: string | undefined;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === "\\") {
+        i += 1;
+      } else if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "/" && line[i + 1] === "/") {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+function isInsideDoubleQuotes(line: string, targetIndex: number): boolean {
+  let inDouble = false;
+  for (let i = 0; i < targetIndex; i++) {
+    if (line[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (line[i] === '"') {
+      inDouble = !inDouble;
+    }
+  }
+  return inDouble;
+}
+
+function isInsideQuotes(line: string, targetIndex: number): boolean {
+  let quote: string | undefined;
+  for (let i = 0; i < targetIndex; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === "\\") {
+        i += 1;
+      } else if (ch === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    }
+  }
+  return quote !== undefined;
 }
 
 export function findClosestMatch(target: string, candidates: string[]): string | undefined {

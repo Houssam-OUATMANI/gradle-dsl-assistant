@@ -11,6 +11,7 @@ import {
   getGradleCompletionReplacementStart,
   getGradleCompletions,
   isGradleBuildScript,
+  isGradleSettingsScript,
 } from "./gradleCompletions";
 import {
   getCachedMavenSuggestions,
@@ -138,11 +139,15 @@ export function activate(context: vscode.ExtensionContext): void {
         );
 
         const scriptType = detectScriptType(document.uri.fsPath);
+        const scriptRole = isGradleSettingsScript(document.uri.fsPath)
+          ? "settings"
+          : "build";
         return getGradleCompletions(
           textBeforeCursor,
           project,
           mavenArtifacts,
           scriptType,
+          scriptRole,
         ).map((completion) => {
           const item = new vscode.CompletionItem(
             completion.label,
@@ -196,6 +201,26 @@ export function activate(context: vscode.ExtensionContext): void {
     "gradleDslAssistant.addDependency",
     async () => executeAddDependencyCommand(outputChannel),
   );
+  const diagnosticsManager = new GradleDiagnosticsManager();
+  const codeLensProvider = new GradleDependencyCodeLensProvider();
+
+  const runLint = (doc: vscode.TextDocument): void => {
+    if (!isGradleBuildScript(doc.uri.fsPath)) {
+      return;
+    }
+    const enabled = vscode.workspace
+      .getConfiguration("gradleDslAssistant", doc.uri)
+      .get("enableLinting", true);
+    if (!enabled) {
+      diagnosticsManager.clear(doc.uri);
+      return;
+    }
+    const root = getProjectRoot(doc.uri);
+    const catalogMap = root ? localVersionCatalogs.get(normalizePath(root)) : undefined;
+    const catalogs = catalogMap ? Object.values(catalogMap) : undefined;
+    diagnosticsManager.updateDiagnostics(doc, catalogs);
+  };
+
   const configurationListener = vscode.workspace.onDidChangeConfiguration(
     (event) => {
       if (
@@ -205,6 +230,12 @@ export function activate(context: vscode.ExtensionContext): void {
         if (isAutoSyncEnabled()) {
           scheduleGradleRefresh();
         }
+      }
+      if (event.affectsConfiguration("gradleDslAssistant.enableLinting")) {
+        vscode.workspace.textDocuments.forEach(runLint);
+      }
+      if (event.affectsConfiguration("gradleDslAssistant.enableCodeLens")) {
+        codeLensProvider.refresh();
       }
     },
   );
@@ -219,6 +250,7 @@ export function activate(context: vscode.ExtensionContext): void {
         loadLocalVersionCatalogs(root),
       );
     }
+    vscode.workspace.textDocuments.forEach(runLint);
     scheduleGradleRefresh(uri);
   };
   const fileListeners = [
@@ -298,7 +330,6 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
-  const codeLensProvider = new GradleDependencyCodeLensProvider();
   const codeLensRegistration = vscode.languages.registerCodeLensProvider(
     languageFilters,
     codeLensProvider,
@@ -313,25 +344,6 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
-  const diagnosticsManager = new GradleDiagnosticsManager();
-
-  const runLint = (doc: vscode.TextDocument): void => {
-    if (!isGradleBuildScript(doc.uri.fsPath)) {
-      return;
-    }
-    const enabled = vscode.workspace
-      .getConfiguration("gradleDslAssistant", doc.uri)
-      .get("enableLinting", true);
-    if (!enabled) {
-      diagnosticsManager.clear(doc.uri);
-      return;
-    }
-    const root = getProjectRoot(doc.uri);
-    const catalogMap = root ? localVersionCatalogs.get(normalizePath(root)) : undefined;
-    const catalogs = catalogMap ? Object.values(catalogMap) : undefined;
-    diagnosticsManager.updateDiagnostics(doc, catalogs);
-  };
-
   const lintOpenListener = vscode.workspace.onDidOpenTextDocument(runLint);
   const lintChangeListener = vscode.workspace.onDidChangeTextDocument(({ document }) =>
     runLint(document),
@@ -344,7 +356,7 @@ export function activate(context: vscode.ExtensionContext): void {
   vscode.workspace.textDocuments.forEach(runLint);
 
   const updateDependencyCommand = vscode.commands.registerCommand(
-    "gradle-groovy.updateDependencyVersion",
+    "gradleDslAssistant.updateDependencyVersion",
     async (
       uri: vscode.Uri,
       range: vscode.Range,
@@ -357,7 +369,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   const extractCatalogCommand = vscode.commands.registerCommand(
-    "gradle-groovy.extractToVersionCatalog",
+    "gradleDslAssistant.extractToVersionCatalog",
     async (
       buildDocUri: vscode.Uri,
       coordRange: vscode.Range,

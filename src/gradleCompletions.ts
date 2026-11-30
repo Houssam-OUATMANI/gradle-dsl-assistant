@@ -19,9 +19,26 @@ export function isGradleBuildScript(filePath: string): boolean {
   return /\.gradle(?:\.kts)?$/i.test(filePath);
 }
 
+export function isGradleSettingsScript(filePath: string): boolean {
+  return /(?:^|[\\/])settings\.gradle(?:\.kts)?$/i.test(filePath);
+}
+
 export function detectScriptType(filePath: string): GradleScriptType {
   return /\.kts$/i.test(filePath) ? "kotlin" : "groovy";
 }
+
+const SETTINGS_TOP_LEVEL: Entry[] = [
+  ["rootProject", "Configure the root project (e.g. rootProject.name).", "property"],
+  ["include", "Include subprojects in this multi-project build.", "method"],
+  ["includeFlat", "Include sibling directories as subprojects.", "method"],
+  ["includeBuild", "Include an external composite build.", "method"],
+  ["pluginManagement", "Configure plugin repositories and plugin versions.", "module"],
+  ["dependencyResolutionManagement", "Configure centralized repositories and version catalogs.", "module"],
+  ["plugins", "Apply settings plugins (e.g. toolchain resolver).", "module"],
+  ["buildCache", "Configure the local or remote Gradle build cache.", "module"],
+  ["enableFeaturePreview", "Enable an incubating Gradle feature preview.", "method"],
+  ["gradle", "Access the Gradle invocation.", "property"],
+];
 
 const TOP_LEVEL: Entry[] = [
   ["plugins", "Declare plugins applied to this project.", "module"],
@@ -36,6 +53,8 @@ const TOP_LEVEL: Entry[] = [
   ["subprojects", "Configure all subprojects.", "module"],
   ["sourceSets", "Configure JVM source sets.", "module"],
   ["java", "Configure the Java plugin.", "module"],
+  ["kotlin", "Configure Kotlin or Kotlin Multiplatform.", "module"],
+  ["android", "Configure Android application or library.", "module"],
   ["application", "Configure the Application plugin.", "module"],
   ["publishing", "Configure publications and publishing repositories.", "module"],
   ["testing", "Configure JVM test suites.", "module"],
@@ -258,6 +277,75 @@ const BLOCK_ENTRIES: Record<string, Entry[]> = {
     ["named", "Configure a publication by name.", "method"],
     ["withType", "Configure publications by type.", "method"],
   ],
+  android: [
+    ["namespace", "Set the Android package namespace.", "property"],
+    ["compileSdk", "Set the Android compile SDK version.", "property"],
+    ["defaultConfig", "Configure default Android build settings.", "module"],
+    ["buildTypes", "Configure build types (debug, release).", "module"],
+    ["buildFeatures", "Enable or disable Android build features (compose, viewBinding).", "module"],
+    ["compileOptions", "Configure Java source/target compatibility.", "module"],
+    ["kotlinOptions", "Configure Android Kotlin compiler options.", "module"],
+    ["packaging", "Configure APK/AAR packaging options.", "module"],
+    ["testOptions", "Configure Android unit and instrumented test options.", "module"],
+  ],
+  defaultConfig: [
+    ["applicationId", "Set the Android application ID.", "property"],
+    ["minSdk", "Set the minimum supported Android API level.", "property"],
+    ["targetSdk", "Set the target Android API level.", "property"],
+    ["versionCode", "Set the internal version code.", "property"],
+    ["versionName", "Set the user-visible version name.", "property"],
+    ["testInstrumentationRunner", "Set the Android instrumentation test runner.", "property"],
+  ],
+  buildTypes: [
+    ["release", "Configure the release build type.", "module"],
+    ["debug", "Configure the debug build type.", "module"],
+    ["named", "Configure a build type by name.", "method"],
+    ["create", "Create a custom build type.", "method"],
+  ],
+  release: [
+    ["isMinifyEnabled", "Enable R8/ProGuard code shrinking.", "property"],
+    ["isShrinkResources", "Enable unused resource shrinking.", "property"],
+    ["proguardFiles", "Specify ProGuard/R8 rules files.", "method"],
+    ["getDefaultProguardFile", "Get a default Android SDK ProGuard file.", "method"],
+    ["signingConfig", "Set the signing configuration.", "property"],
+  ],
+  debug: [
+    ["applicationIdSuffix", "Append a suffix to the debug applicationId.", "property"],
+    ["versionNameSuffix", "Append a suffix to the debug versionName.", "property"],
+    ["isDebuggable", "Whether the APK is debuggable.", "property"],
+  ],
+  buildFeatures: [
+    ["compose", "Enable Jetpack Compose support.", "property"],
+    ["viewBinding", "Enable Android View Binding.", "property"],
+    ["dataBinding", "Enable Android Data Binding.", "property"],
+    ["buildConfig", "Enable BuildConfig class generation.", "property"],
+  ],
+  kotlin: [
+    ["jvm", "Configure a Kotlin JVM target.", "method"],
+    ["jvmToolchain", "Configure the Kotlin JVM toolchain version.", "method"],
+    ["androidTarget", "Configure a Kotlin Android target.", "method"],
+    ["iosX64", "Configure an iOS x64 target.", "method"],
+    ["iosArm64", "Configure an iOS arm64 target.", "method"],
+    ["iosSimulatorArm64", "Configure an iOS Simulator arm64 target.", "method"],
+    ["js", "Configure a Kotlin/JS target.", "method"],
+    ["wasmJs", "Configure a Kotlin/Wasm JS target.", "method"],
+    ["sourceSets", "Configure Kotlin Multiplatform source sets.", "module"],
+    ["compilerOptions", "Configure Kotlin compiler options.", "module"],
+  ],
+  buildCache: [
+    ["local", "Configure the local build cache directory.", "module"],
+    ["remote", "Configure a remote HTTP build cache.", "module"],
+  ],
+  versionCatalogs: [
+    ["create", "Create a named version catalog.", "method"],
+    ["named", "Configure an existing version catalog.", "method"],
+  ],
+  maven: [
+    ["url", "Set the Maven repository URL.", "property"],
+    ["name", "Set the repository name.", "property"],
+    ["credentials", "Configure repository credentials.", "module"],
+    ["allowInsecureProtocol", "Allow HTTP repository URLs.", "property"],
+  ],
   suites: [
     ["register", "Register a test suite.", "method"],
     ["named", "Configure a test suite by name.", "method"],
@@ -450,31 +538,82 @@ export function getGradleCompletions(
   project?: GradleProjectModel,
   mavenArtifacts: MavenArtifact[] = [],
   scriptType: GradleScriptType = "groovy",
+  scriptRole: "build" | "settings" = "build",
 ): GradleCompletion[] {
   const isKotlin = scriptType === "kotlin";
   const currentLine = textBeforeCursor.slice(
     textBeforeCursor.lastIndexOf("\n") + 1,
   );
 
-  // Check if user is typing on a receiver object: e.g. "tasks.", "tasks.na", "rootProject.name", "java.tool"
+  // Check chained dot receivers first: e.g. "java.toolchain.", "layout.buildDirectory.", "tasks.named('test')."
+  const chainedMatch = currentLine.match(
+    /\b([A-Za-z_][\w$]*)(?:\s*<[^<>]*>)?(?:\s*\([^)]*\))?\s*\.\s*([A-Za-z_][\w$]*)(?:\s*<[^<>]*>)?(?:\s*\([^)]*\))?\.\s*([\w$]*)$/,
+  );
   const receiverMatch = currentLine.match(/(?:^|[^\w$])([A-Za-z_][\w$]*)\.\s*([\w$]*)$/);
   const receiver = receiverMatch?.[1];
+  const isDotAccess = Boolean(chainedMatch) || Boolean(receiver);
 
   const blocks = getOpenBlocks(textBeforeCursor);
   const activeBlock = [...blocks].reverse().find(Boolean);
   const results: GradleCompletion[] = [];
 
   // Suggest TOP_LEVEL only when NOT inside a block and NOT on a receiver dot
-  if (!activeBlock && !receiver) {
-    results.push(...toCompletions(TOP_LEVEL));
+  if (!activeBlock && !isDotAccess) {
+    results.push(
+      ...toCompletions(scriptRole === "settings" ? SETTINGS_TOP_LEVEL : TOP_LEVEL),
+    );
   }
 
-  if (activeBlock && activeBlock !== "dependencies" && !receiver && BLOCK_ENTRIES[activeBlock]) {
+  if (activeBlock && activeBlock !== "dependencies" && !isDotAccess && BLOCK_ENTRIES[activeBlock]) {
     results.push(...toCompletions(BLOCK_ENTRIES[activeBlock]));
   }
 
-  // Handle dot receiver completions with high specificity
-  if (receiver) {
+  // Handle chained dot receivers
+  if (chainedMatch) {
+    const parentReceiver = chainedMatch[1];
+    const childMember = chainedMatch[2];
+    if (parentReceiver === "java" && childMember === "toolchain") {
+      results.push(...toCompletions(BLOCK_ENTRIES.toolchain));
+    } else if (
+      parentReceiver === "layout" &&
+      (childMember === "buildDirectory" ||
+        childMember === "projectDirectory" ||
+        childMember === "settingsDirectory")
+    ) {
+      results.push(
+        completion("dir", "Resolve a child directory.", "method"),
+        completion("file", "Resolve a child file.", "method"),
+        completion("asFile", "Convert to java.io.File.", "property"),
+        completion("get", "Get the current Directory value.", "method"),
+      );
+    } else if (
+      parentReceiver === "tasks" &&
+      (childMember === "named" ||
+        childMember === "register" ||
+        childMember === "withType" ||
+        childMember === "matching")
+    ) {
+      results.push(
+        completion("configure", "Configure the selected task(s).", "method", "configure {\n\t$0\n}", "snippet"),
+        completion("configureEach", "Lazily configure each matching task.", "method", "configureEach {\n\t$0\n}", "snippet"),
+        completion("get", "Resolve the task instance eagerly.", "method"),
+      );
+    } else if (parentReceiver === "publishing" && childMember === "publications") {
+      results.push(...toCompletions(BLOCK_ENTRIES.publications));
+    } else if (parentReceiver === "publishing" && childMember === "repositories") {
+      results.push(...toCompletions(BLOCK_ENTRIES.repositories));
+    } else if (parentReceiver === "configurations") {
+      results.push(
+        completion("extendsFrom", "Inherit dependencies from another configuration.", "method"),
+        completion("exclude", "Exclude a transitive dependency.", "method"),
+        completion("resolutionStrategy", "Configure resolution strategy.", "module"),
+        completion("isCanBeResolved", "Whether this configuration can be resolved.", "property"),
+        completion("isCanBeConsumed", "Whether this configuration can be consumed.", "property"),
+      );
+    } else if (parentReceiver === "android" && BLOCK_ENTRIES[childMember]) {
+      results.push(...toCompletions(BLOCK_ENTRIES[childMember]));
+    }
+  } else if (receiver) {
     if (receiver === "tasks") {
       // 1. TaskContainer methods (named, register, withType, configureEach, etc.)
       for (const [name, detail, kind] of BLOCK_ENTRIES.tasks) {
@@ -547,6 +686,10 @@ export function getGradleCompletions(
       results.push(...toCompletions(PROJECT_ENTRIES));
     } else if (receiver === "java") {
       results.push(...toCompletions(BLOCK_ENTRIES.java));
+    } else if (receiver === "kotlin") {
+      results.push(...toCompletions(BLOCK_ENTRIES.kotlin));
+    } else if (receiver === "android") {
+      results.push(...toCompletions(BLOCK_ENTRIES.android));
     } else if (receiver === "sourceSets") {
       results.push(...toCompletions(BLOCK_ENTRIES.sourceSets));
     } else if (receiver === "configurations") {
@@ -860,8 +1003,8 @@ export function getGradleCompletionReplacementStart(
     }
   }
 
-  // Any receiver like `tasks.`, `rootProject.`, `java.`, `configurations.`
-  const receiverMatch = currentLine.match(/(?:^|[^\w$])([A-Za-z_][\w$]*)\.\s*([\w$]*)$/);
+  // Any receiver like `tasks.`, `rootProject.`, `java.toolchain.`, `tasks.named("test").`
+  const receiverMatch = currentLine.match(/(?:^|[^\w$])([A-Za-z_][\w$]*|\))\.\s*([\w$]*)$/);
   if (receiverMatch) {
     const memberPrefix = receiverMatch[2];
     return currentLine.length - memberPrefix.length;
