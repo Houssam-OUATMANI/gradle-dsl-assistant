@@ -9,6 +9,7 @@ import {
   analyzeSpringProjectContext,
   fetchSpringStarters,
   mapScopeToGradleConfiguration,
+  resolveInitializrDependenciesForStack,
   scoreAndSortStarters,
 } from "./springInitializr";
 
@@ -58,7 +59,28 @@ export async function executeAddSpringStarterCommand(
   }
 
   const scriptType = detectScriptType(editor.document.uri.fsPath);
-  const snippets = buildStarterSnippets(selected, context, scriptType);
+  const selectedIds = selected.map((s) => s.starter.id);
+
+  // Ask start.spring.io to resolve stack-adapted coordinates (e.g. webmvc/webflux variants + BOMs),
+  // falling back to local adaptStarterForContext if offline or unavailable.
+  const resolved = await vscode.window.withProgress(
+    {
+      location: vscode.ProgressLocation.Notification,
+      title: "Resolving stack-compatible Spring starter coordinates...",
+      cancellable: false,
+    },
+    async () =>
+      resolveInitializrDependenciesForStack(
+        fetched.bootVersion,
+        selectedIds,
+        context,
+      ),
+  );
+
+  const snippets = resolved
+    ? formatResolvedSnippets(resolved, scriptType)
+    : buildStarterSnippets(selected, context, scriptType);
+
   if (snippets.length === 0) {
     return;
   }
@@ -72,6 +94,33 @@ export async function executeAddSpringStarterCommand(
   outputChannel?.appendLine(
     `Added Spring Boot starter(s) in ${editor.document.fileName}: ${snippets.join(" | ")}`,
   );
+}
+
+export function formatResolvedSnippets(
+  resolved: {
+    dependencies: { configuration: string; groupId: string; artifactId: string }[];
+    boms: { groupId: string; artifactId: string; version: string }[];
+  },
+  scriptType: "groovy" | "kotlin",
+): string[] {
+  const lines: string[] = [];
+  for (const bom of resolved.boms) {
+    const fullBom = `${bom.groupId}:${bom.artifactId}:${bom.version}`;
+    lines.push(
+      scriptType === "kotlin"
+        ? `implementation(platform("${fullBom}"))`
+        : `implementation platform('${fullBom}')`,
+    );
+  }
+  for (const dep of resolved.dependencies) {
+    const coord = `${dep.groupId}:${dep.artifactId}`;
+    lines.push(
+      scriptType === "kotlin"
+        ? `${dep.configuration}("${coord}")`
+        : `${dep.configuration} '${coord}'`,
+    );
+  }
+  return lines;
 }
 
 export function buildStarterSnippets(

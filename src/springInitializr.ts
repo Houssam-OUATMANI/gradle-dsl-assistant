@@ -176,22 +176,69 @@ export function mapScopeToGradleConfiguration(
   }
 }
 
+export function adaptStarterForContext(
+  starter: SpringStarter,
+  ctx: SpringProjectContext,
+): SpringStarter {
+  const id = starter.id.toLowerCase();
+  const artifact = starter.artifactId;
+
+  if (id === "spring-ai-mcp-server") {
+    if (ctx.hasWebMvc) {
+      if (artifact === "spring-ai-starter-mcp-server") {
+        return { ...starter, artifactId: "spring-ai-starter-mcp-server-webmvc" };
+      }
+      if (artifact === "spring-ai-mcp-server-spring-boot-starter") {
+        return {
+          ...starter,
+          artifactId: "spring-ai-mcp-server-webmvc-spring-boot-starter",
+        };
+      }
+    } else if (ctx.hasWebFlux) {
+      if (artifact === "spring-ai-starter-mcp-server") {
+        return { ...starter, artifactId: "spring-ai-starter-mcp-server-webflux" };
+      }
+      if (artifact === "spring-ai-mcp-server-spring-boot-starter") {
+        return {
+          ...starter,
+          artifactId: "spring-ai-mcp-server-webflux-spring-boot-starter",
+        };
+      }
+    }
+  }
+
+  if (id === "spring-ai-mcp-client" && ctx.hasWebFlux) {
+    if (artifact === "spring-ai-starter-mcp-client") {
+      return { ...starter, artifactId: "spring-ai-starter-mcp-client-webflux" };
+    }
+    if (artifact === "spring-ai-mcp-client-spring-boot-starter") {
+      return {
+        ...starter,
+        artifactId: "spring-ai-mcp-client-webflux-spring-boot-starter",
+      };
+    }
+  }
+
+  return starter;
+}
+
 export function scoreAndSortStarters(
   starters: SpringStarter[],
   ctx: SpringProjectContext,
 ): RankedSpringStarter[] {
   return starters
-    .map((starter) => {
+    .map((rawStarter) => {
+      const starter = adaptStarterForContext(rawStarter, ctx);
       let score = 0;
       let recommendedReason: string | undefined;
       let warningReason: string | undefined;
 
       const id = starter.id.toLowerCase();
       const artifact = starter.artifactId.toLowerCase();
-      const name = starter.name.toLowerCase();
       const installed =
         ctx.installedArtifacts.has(`${starter.groupId}:${starter.artifactId}`) ||
-        ctx.installedArtifacts.has(starter.artifactId);
+        ctx.installedArtifacts.has(starter.artifactId) ||
+        ctx.installedArtifacts.has(rawStarter.artifactId);
 
       if (installed) {
         score -= 200;
@@ -202,7 +249,7 @@ export function scoreAndSortStarters(
         // Server-side starters make sense in a Spring Web app; demote CLI / client-only tools
         if (id.includes("mcp-server") || artifact.includes("mcp-server")) {
           score += 120;
-          recommendedReason = "Recommended server starter for Spring Web";
+          recommendedReason = `Adapted for Spring Web MVC (${starter.artifactId})`;
         } else if (id.includes("mcp-client") || artifact.includes("mcp-client")) {
           score -= 40;
         }
@@ -237,7 +284,7 @@ export function scoreAndSortStarters(
         }
         if (id.includes("mcp-server")) {
           score += 110;
-          recommendedReason = "Recommended server starter for WebFlux";
+          recommendedReason = `Adapted for Spring WebFlux (${starter.artifactId})`;
         }
         if (id === "data-r2dbc") {
           score += 75;
@@ -376,6 +423,115 @@ export async function fetchSpringStarters(
     bootVersion: depsPayload.bootVersion ?? stableBootVersion,
     starters,
   };
+}
+
+export function getContextStackStarterIds(ctx: SpringProjectContext): string[] {
+  const ids: string[] = [];
+  if (ctx.hasWebMvc) ids.push("web");
+  if (ctx.hasWebFlux) ids.push("webflux");
+  if (ctx.hasDataJpa) ids.push("data-jpa");
+  if (ctx.hasSecurity) ids.push("security");
+  if (ctx.hasActuator) ids.push("actuator");
+  return ids;
+}
+
+export async function resolveInitializrDependenciesForStack(
+  bootVersion: string,
+  selectedIds: string[],
+  ctx: SpringProjectContext,
+): Promise<{
+  dependencies: { configuration: string; groupId: string; artifactId: string }[];
+  boms: { groupId: string; artifactId: string; version: string }[];
+} | undefined> {
+  if (selectedIds.length === 0) {
+    return undefined;
+  }
+
+  const stackIds = getContextStackStarterIds(ctx);
+  const allIds = [...new Set([...stackIds, ...selectedIds])];
+
+  const fetchBuildScript = async (ids: string[]): Promise<string> => {
+    const url = new URL("https://start.spring.io/build.gradle");
+    url.searchParams.set("type", "gradle-project");
+    url.searchParams.set("bootVersion", bootVersion);
+    url.searchParams.set("dependencies", ids.join(","));
+    const res = await fetch(url, {
+      headers: { "User-Agent": "Gradle-DSL-Assistant-VSCode/1.0.0" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return res.text();
+  };
+
+  try {
+    // Compare full stack+selected build.gradle against baseline stack build.gradle
+    const [fullScript, baseScript] = await Promise.all([
+      fetchBuildScript(allIds),
+      stackIds.length > 0 ? fetchBuildScript(stackIds) : Promise.resolve(""),
+    ]);
+
+    const baseCoords = new Set<string>(extractGradleCoords(baseScript).map((d) => `${d.configuration}:${d.groupId}:${d.artifactId}`));
+    const fullCoords = extractGradleCoords(fullScript);
+    const newDependencies = fullCoords.filter(
+      (d) =>
+        !baseCoords.has(`${d.configuration}:${d.groupId}:${d.artifactId}`) &&
+        !ctx.installedArtifacts.has(`${d.groupId}:${d.artifactId}`) &&
+        d.artifactId !== "junit-platform-launcher",
+    );
+
+    const boms = extractGradleBoms(fullScript).filter(
+      (b) => !Array.from(ctx.declaredBoms).some((decl) => decl.startsWith(`${b.groupId}:${b.artifactId}`)),
+    );
+
+    if (newDependencies.length === 0) {
+      return undefined;
+    }
+
+    return { dependencies: newDependencies, boms };
+  } catch {
+    return undefined;
+  }
+}
+
+function extractGradleCoords(
+  script: string,
+): { configuration: string; groupId: string; artifactId: string }[] {
+  const results: { configuration: string; groupId: string; artifactId: string }[] = [];
+  const regex = /^\s*(implementation|api|runtimeOnly|compileOnly|testImplementation|testRuntimeOnly|annotationProcessor)\s+['"]([^'":\s]+):([^'":\s]+)(?::[^'"]+)?['"]/gm;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(script)) !== null) {
+    results.push({
+      configuration: m[1],
+      groupId: m[2],
+      artifactId: m[3],
+    });
+  }
+  return results;
+}
+
+function extractGradleBoms(
+  script: string,
+): { groupId: string; artifactId: string; version: string }[] {
+  const extVars = new Map<string, string>();
+  const extRegex = /set\(\s*['"]([A-Za-z0-9_]+)['"]\s*,\s*['"]([^'"]+)['"]\s*\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = extRegex.exec(script)) !== null) {
+    extVars.set(m[1], m[2]);
+  }
+
+  const boms: { groupId: string; artifactId: string; version: string }[] = [];
+  const bomRegex = /mavenBom\s+['"]([^'":\s]+):([^'":\s]+):([^'"]+)['"]/g;
+  while ((m = bomRegex.exec(script)) !== null) {
+    let version = m[3];
+    const varMatch = version.match(/^\$\{([A-Za-z0-9_]+)\}$/);
+    if (varMatch && extVars.has(varMatch[1])) {
+      version = extVars.get(varMatch[1])!;
+    }
+    boms.push({ groupId: m[1], artifactId: m[2], version });
+  }
+  return boms;
 }
 
 function normalizeScope(scope?: string): SpringStarter["scope"] {

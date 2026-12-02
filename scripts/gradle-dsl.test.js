@@ -116,6 +116,7 @@ const {
   analyzeSpringProjectContext,
   scoreAndSortStarters,
   fetchSpringStarters,
+  resolveInitializrDependenciesForStack,
 } = require("../out/springInitializr.js");
 const { buildStarterSnippets } = require("../out/addSpringStarterCommand.js");
 const {
@@ -1373,6 +1374,7 @@ test("intelligently ranks Spring Boot starters based on project stack (e.g. Spri
 
   const ranked = scoreAndSortStarters(starters, ctx);
   assert.equal(ranked[0].starter.id, "spring-ai-mcp-server");
+  assert.equal(ranked[0].starter.artifactId, "spring-ai-starter-mcp-server-webmvc");
   assert.ok(ranked[0].recommendedReason?.includes("Spring Web"));
 
   const webfluxEntry = ranked.find((r) => r.starter.id === "webflux");
@@ -1381,8 +1383,67 @@ test("intelligently ranks Spring Boot starters based on project stack (e.g. Spri
   // Check BOM + configuration snippet generation in Kotlin DSL
   const snippets = buildStarterSnippets([ranked[0], ranked[1]], ctx, "kotlin");
   assert.ok(snippets.includes('implementation(platform("org.springframework.ai:spring-ai-bom:1.0.0"))'));
-  assert.ok(snippets.includes('implementation("org.springframework.ai:spring-ai-starter-mcp-server")'));
+  assert.ok(snippets.includes('implementation("org.springframework.ai:spring-ai-starter-mcp-server-webmvc")'));
   assert.ok(snippets.includes('runtimeOnly("org.postgresql:postgresql")'));
+
+  // Also verify WebFlux project adapts MCP server to webflux variant
+  const webfluxCtx = analyzeSpringProjectContext(
+    'dependencies { implementation("org.springframework.boot:spring-boot-starter-webflux") }',
+  );
+  const webfluxRanked = scoreAndSortStarters(starters, webfluxCtx);
+  const mcpServerForFlux = webfluxRanked.find((r) => r.starter.id === "spring-ai-mcp-server");
+  assert.equal(mcpServerForFlux?.starter.artifactId, "spring-ai-starter-mcp-server-webflux");
+});
+
+test("resolves stack-adapted starter coordinates from start.spring.io/build.gradle diff", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("spring-ai-mcp-server")) {
+      return new Response(
+        [
+          "ext { set('springAiVersion', \"2.0.3\") }",
+          "dependencies {",
+          "    implementation 'org.springframework.boot:spring-boot-starter-webmvc'",
+          "    implementation 'org.springframework.ai:spring-ai-starter-mcp-server-webmvc'",
+          "}",
+          "dependencyManagement {",
+          "    imports { mavenBom \"org.springframework.ai:spring-ai-bom:${springAiVersion}\" }",
+          "}",
+        ].join("\n"),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      [
+        "dependencies {",
+        "    implementation 'org.springframework.boot:spring-boot-starter-webmvc'",
+        "}",
+      ].join("\n"),
+      { status: 200 },
+    );
+  };
+
+  try {
+    const ctx = analyzeSpringProjectContext(
+      'dependencies { implementation("org.springframework.boot:spring-boot-starter-web") }',
+    );
+    const resolved = await resolveInitializrDependenciesForStack(
+      "4.1.3",
+      ["spring-ai-mcp-server"],
+      ctx,
+    );
+    assert.ok(resolved);
+    assert.equal(resolved.dependencies.length, 1);
+    assert.equal(
+      resolved.dependencies[0].artifactId,
+      "spring-ai-starter-mcp-server-webmvc",
+    );
+    assert.equal(resolved.boms[0].artifactId, "spring-ai-bom");
+    assert.equal(resolved.boms[0].version, "2.0.3");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("fetches and joins Spring Initializr metadata and dependency coordinates", async () => {
