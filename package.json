@@ -41,7 +41,8 @@
     "workspaceContains:**/*.gradle.kts",
     "workspaceContains:**/*.versions.toml",
     "onCommand:gradleDslAssistant.refreshModel",
-    "onCommand:gradleDslAssistant.addDependency"
+    "onCommand:gradleDslAssistant.addDependency",
+    "onCommand:gradleDslAssistant.addSpringStarter"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -54,6 +55,11 @@
       {
         "command": "gradleDslAssistant.addDependency",
         "title": "Add Dependency from Maven Central...",
+        "category": "Gradle DSL Assistant"
+      },
+      {
+        "command": "gradleDslAssistant.addSpringStarter",
+        "title": "Add Spring Boot Starter...",
         "category": "Gradle DSL Assistant"
       },
       {

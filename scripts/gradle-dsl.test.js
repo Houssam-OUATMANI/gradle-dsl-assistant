@@ -113,6 +113,12 @@ const {
   TOML_DIAGNOSTIC_CODES,
 } = require("../out/versionCatalogIntel.js");
 const {
+  analyzeSpringProjectContext,
+  scoreAndSortStarters,
+  fetchSpringStarters,
+} = require("../out/springInitializr.js");
+const { buildStarterSnippets } = require("../out/addSpringStarterCommand.js");
+const {
   parseVersionCatalogToml,
   loadLocalVersionCatalogs,
 } = require("../out/versionCatalogParser.js");
@@ -1295,6 +1301,143 @@ test("provides full intelligence for Version Catalog (*.versions.toml) files", (
   const modQuery = parseTomlDependencyQuery('my-lib = { module = "org.postgresql:post');
   assert.equal(modQuery?.groupPrefix, "org.postgresql");
   assert.equal(modQuery?.artifactPrefix, "post");
+});
+
+test("intelligently ranks Spring Boot starters based on project stack (e.g. Spring Web -> MCP Server)", () => {
+  const buildKts = [
+    "plugins {",
+    '    id("org.springframework.boot") version "3.4.3"',
+    "}",
+    "dependencies {",
+    '    implementation("org.springframework.boot:spring-boot-starter-web")',
+    '    implementation("org.springframework.boot:spring-boot-starter-data-jpa")',
+    "}",
+  ].join("\n");
+
+  const ctx = analyzeSpringProjectContext(buildKts);
+  assert.equal(ctx.isSpringBoot, true);
+  assert.equal(ctx.bootVersion, "3.4.3");
+  assert.equal(ctx.hasWebMvc, true);
+  assert.equal(ctx.hasDataJpa, true);
+
+  const starters = [
+    {
+      id: "spring-ai-mcp-client",
+      name: "Model Context Protocol Client",
+      description: "MCP client",
+      groupName: "AI",
+      groupId: "org.springframework.ai",
+      artifactId: "spring-ai-starter-mcp-client",
+      scope: "compile",
+      bom: {
+        id: "spring-ai",
+        groupId: "org.springframework.ai",
+        artifactId: "spring-ai-bom",
+        version: "1.0.0",
+      },
+    },
+    {
+      id: "spring-ai-mcp-server",
+      name: "Model Context Protocol Server",
+      description: "MCP server",
+      groupName: "AI",
+      groupId: "org.springframework.ai",
+      artifactId: "spring-ai-starter-mcp-server",
+      scope: "compile",
+      bom: {
+        id: "spring-ai",
+        groupId: "org.springframework.ai",
+        artifactId: "spring-ai-bom",
+        version: "1.0.0",
+      },
+    },
+    {
+      id: "webflux",
+      name: "Spring Reactive Web",
+      description: "Reactive web",
+      groupName: "Web",
+      groupId: "org.springframework.boot",
+      artifactId: "spring-boot-starter-webflux",
+      scope: "compile",
+    },
+    {
+      id: "postgresql",
+      name: "PostgreSQL Driver",
+      description: "JDBC driver",
+      groupName: "SQL",
+      groupId: "org.postgresql",
+      artifactId: "postgresql",
+      scope: "runtime",
+    },
+  ];
+
+  const ranked = scoreAndSortStarters(starters, ctx);
+  assert.equal(ranked[0].starter.id, "spring-ai-mcp-server");
+  assert.ok(ranked[0].recommendedReason?.includes("Spring Web"));
+
+  const webfluxEntry = ranked.find((r) => r.starter.id === "webflux");
+  assert.ok(webfluxEntry?.warningReason?.toLowerCase().includes("conflicts"));
+
+  // Check BOM + configuration snippet generation in Kotlin DSL
+  const snippets = buildStarterSnippets([ranked[0], ranked[1]], ctx, "kotlin");
+  assert.ok(snippets.includes('implementation(platform("org.springframework.ai:spring-ai-bom:1.0.0"))'));
+  assert.ok(snippets.includes('implementation("org.springframework.ai:spring-ai-starter-mcp-server")'));
+  assert.ok(snippets.includes('runtimeOnly("org.postgresql:postgresql")'));
+});
+
+test("fetches and joins Spring Initializr metadata and dependency coordinates", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("/metadata/client")) {
+      return new Response(
+        JSON.stringify({
+          bootVersion: { default: "3.4.3", values: [{ id: "3.4.3", name: "3.4.3" }] },
+          dependencies: {
+            values: [
+              {
+                name: "AI",
+                values: [
+                  { id: "spring-ai-mcp-server", name: "MCP Server", description: "MCP" },
+                ],
+              },
+            ],
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        bootVersion: "3.4.3",
+        dependencies: {
+          "spring-ai-mcp-server": {
+            groupId: "org.springframework.ai",
+            artifactId: "spring-ai-starter-mcp-server",
+            scope: "compile",
+            bom: "spring-ai",
+          },
+        },
+        boms: {
+          "spring-ai": {
+            groupId: "org.springframework.ai",
+            artifactId: "spring-ai-bom",
+            version: "1.0.0",
+          },
+        },
+      }),
+      { status: 200 },
+    );
+  };
+
+  try {
+    const res = await fetchSpringStarters("3.4.3");
+    assert.equal(res.bootVersion, "3.4.3");
+    assert.equal(res.starters.length, 1);
+    assert.equal(res.starters[0].bom?.artifactId, "spring-ai-bom");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 

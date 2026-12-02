@@ -23,6 +23,7 @@ import { GradleDefinitionProvider } from "./gradleDefinition";
 import { GradleStatusBar } from "./statusBar";
 import { loadLocalVersionCatalogs } from "./versionCatalogParser";
 import { executeAddDependencyCommand } from "./addDependencyCommand";
+import { executeAddSpringStarterCommand } from "./addSpringStarterCommand";
 import {
   GradleDependencyCodeLensProvider,
   executeUpdateAllDependencies,
@@ -268,6 +269,10 @@ export function activate(context: vscode.ExtensionContext): void {
     "gradleDslAssistant.addDependency",
     async () => executeAddDependencyCommand(outputChannel),
   );
+  const addSpringStarterCommand = vscode.commands.registerCommand(
+    "gradleDslAssistant.addSpringStarter",
+    async () => executeAddSpringStarterCommand(outputChannel),
+  );
   const diagnosticsManager = new GradleDiagnosticsManager();
   const codeLensProvider = new GradleDependencyCodeLensProvider();
 
@@ -479,6 +484,7 @@ export function activate(context: vscode.ExtensionContext): void {
     diagnosticsManager,
     refreshCommand,
     addDependencyCommand,
+    addSpringStarterCommand,
     updateDependencyCommand,
     updateAllDependenciesCommand,
     extractCatalogCommand,

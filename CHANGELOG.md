@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.0] - 2026-12-02
 
 ### Added
+- **Context-Aware Spring Boot Starter Assistant (`start.spring.io`)**:
+  - Added **Gradle DSL Assistant: Add Spring Boot Starter...** command and a non-invasive JetBrains-style **$(sparkle) Add Starter** CodeLens right on the `dependencies {` block in Spring Boot projects (alongside **+ Add Dependency**).
+  - Automatically detects your project's Spring Boot version, active stack (`Spring Web`, `WebFlux`, `Data JPA`, `Spring AI`), and declared BOMs to rank compatible starters first (e.g., prioritizing `Model Context Protocol Server` over client/CLI starters when `Spring Web` is installed, and flagging `WebFlux` conflicts).
+  - Automatically inserts required BOMs (`implementation platform(...)`) and maps scopes (`implementation`, `runtimeOnly`, `testImplementation`, `annotationProcessor`) in Groovy or Kotlin DSL.
 - **Full Version Catalog (`*.versions.toml`) Editor Intelligence**:
   - **Dependency Update CodeLens in TOML**: Detects outdated versions on both inline `version = "..."` entries in `[libraries]` and shared `[versions]` entries referenced via `version.ref`.
   - **Live Maven Central Completion in TOML**: Type `module = "..."` inside `[libraries]` to search Maven Central artifacts directly.
