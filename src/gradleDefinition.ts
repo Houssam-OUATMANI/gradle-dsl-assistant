@@ -2,6 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { isGradleBuildScript } from "./gradleCompletions";
+import {
+  findVersionRefDefinitionLine,
+  isVersionCatalogFile,
+} from "./versionCatalogIntel";
 
 export class GradleDefinitionProvider implements vscode.DefinitionProvider {
   constructor(
@@ -15,6 +19,18 @@ export class GradleDefinitionProvider implements vscode.DefinitionProvider {
     position: vscode.Position,
     _token: vscode.CancellationToken,
   ): vscode.ProviderResult<vscode.Definition> {
+    if (isVersionCatalogFile(document.uri.fsPath)) {
+      const targetLine = findVersionRefDefinitionLine(
+        document.getText(),
+        document.lineAt(position.line).text,
+        position.character,
+      );
+      if (targetLine !== undefined) {
+        return new vscode.Location(document.uri, new vscode.Position(targetLine, 0));
+      }
+      return undefined;
+    }
+
     if (!isGradleBuildScript(document.uri.fsPath)) {
       return undefined;
     }

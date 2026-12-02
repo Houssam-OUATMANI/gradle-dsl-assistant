@@ -102,6 +102,17 @@ const {
   computeTomlAlias,
 } = require("../out/gradleCodeActions.js");
 const {
+  isVersionCatalogFile,
+  parseVersionCatalogEntries,
+  parseTomlDependencyQuery,
+  getTomlCompletions,
+  lintVersionCatalog,
+  findVersionRefDefinitionLine,
+  getTomlHoverMarkdown,
+  parseTomlUpdateTargets,
+  TOML_DIAGNOSTIC_CODES,
+} = require("../out/versionCatalogIntel.js");
+const {
   parseVersionCatalogToml,
   loadLocalVersionCatalogs,
 } = require("../out/versionCatalogParser.js");
@@ -879,23 +890,42 @@ spotless = "com.diffplug.spotless:6.25.0"
   }
 });
 
-test("searches Maven Central for keyword queries like jjwt and generates filterText", { timeout: 20_000 }, async () => {
+test("searches Maven Central for keyword queries like jjwt and generates filterText", async () => {
   const query = parseDependencyQuery("dependencies {\n    implementation 'jjwt");
   assert.ok(query);
   assert.equal(query.keyword, "jjwt");
 
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        response: {
+          docs: [
+            {
+              g: "io.jsonwebtoken",
+              a: "jjwt",
+              latestVersion: "0.12.6",
+              p: "jar",
+              versionCount: 18,
+            },
+            {
+              g: "io.jsonwebtoken",
+              a: "jjwt-api",
+              latestVersion: "0.12.6",
+              p: "jar",
+              versionCount: 22,
+            },
+          ],
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+
   let results;
   try {
     results = await searchMavenCentral(query, 10);
-  } catch {
-    results = [
-      {
-        group: "io.jsonwebtoken",
-        artifact: "jjwt",
-        latestVersion: "0.12.6",
-        packaging: "jar",
-      },
-    ];
+  } finally {
+    globalThis.fetch = originalFetch;
   }
   assert.ok(results.length > 0);
   assert.ok(results.some((r) => r.group === "io.jsonwebtoken" && r.artifact === "jjwt"));
@@ -1210,7 +1240,61 @@ test("uses consistent gradleDslAssistant.* command IDs and hides internal comman
   assert.ok(commandIds.every((id) => id.startsWith("gradleDslAssistant.")));
   const hidden = manifest.contributes.menus.commandPalette.map((m) => m.command);
   assert.ok(hidden.includes("gradleDslAssistant.updateDependencyVersion"));
+  assert.ok(hidden.includes("gradleDslAssistant.updateAllDependencies"));
   assert.ok(hidden.includes("gradleDslAssistant.extractToVersionCatalog"));
+  assert.ok(manifest.activationEvents.includes("workspaceContains:**/*.versions.toml"));
+  assert.ok(manifest.activationEvents.includes("workspaceContains:**/*.gradle.kts"));
+});
+
+test("provides full intelligence for Version Catalog (*.versions.toml) files", () => {
+  assert.equal(isVersionCatalogFile("gradle/libs.versions.toml"), true);
+  assert.equal(isVersionCatalogFile("build.gradle.kts"), false);
+
+  const toml = [
+    "[versions]",
+    'springBoot = "3.4.0"',
+    'postgres = "42.5.0"',
+    "",
+    "[libraries]",
+    'spring-web = { module = "org.springframework.boot:spring-boot-starter-web", version.ref = "springBoot" }',
+    'pg = { module = "org.postgresql:postgresql", version.ref = "postgres" }',
+    'guava = { module = "com.google.guava:guava", version = "32.0.0-jre" }',
+    'broken = { module = "org.slf4j:slf4j-api", version.ref = "missingVer" }',
+  ].join("\n");
+
+  // 1. Parse entries & update targets for CodeLens
+  const parsed = parseVersionCatalogEntries(toml);
+  assert.equal(parsed.versions.get("springBoot")?.value, "3.4.0");
+  assert.equal(parsed.versions.get("postgres")?.line, 2);
+
+  const targets = parseTomlUpdateTargets(toml);
+  assert.equal(targets.length, 3);
+  assert.equal(targets[0].group, "org.springframework.boot");
+  assert.equal(targets[0].line, 1); // points to [versions] springBoot line
+  assert.equal(targets[2].group, "com.google.guava");
+  assert.equal(targets[2].line, 7); // points to inline version line
+
+  // 2. Lint unresolved version.ref
+  const problems = lintVersionCatalog(toml);
+  assert.equal(problems.length, 1);
+  assert.equal(problems[0].code, TOML_DIAGNOSTIC_CODES.UNRESOLVED_VERSION_REF);
+  assert.equal(problems[0].line, 8);
+
+  // 3. Go-to-Definition & Hover on version.ref
+  const lineWithRef = 'pg = { module = "org.postgresql:postgresql", version.ref = "postgres" }';
+  const refCol = lineWithRef.indexOf("postgres\"");
+  assert.equal(findVersionRefDefinitionLine(toml, lineWithRef, refCol), 2);
+  const hoverMd = getTomlHoverMarkdown(lineWithRef, refCol, toml);
+  assert.ok(hoverMd?.includes("42.5.0"));
+
+  // 4. Completions for version.ref and module = "..."
+  const refCompletions = getTomlCompletions('my-lib = { module = "a:b", version.ref = "', toml, []);
+  assert.ok(refCompletions.some((c) => c.label === "springBoot"));
+  assert.ok(refCompletions.some((c) => c.label === "postgres"));
+
+  const modQuery = parseTomlDependencyQuery('my-lib = { module = "org.postgresql:post');
+  assert.equal(modQuery?.groupPrefix, "org.postgresql");
+  assert.equal(modQuery?.artifactPrefix, "post");
 });
 
 

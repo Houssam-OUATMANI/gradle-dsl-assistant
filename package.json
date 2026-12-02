@@ -3,7 +3,7 @@
   "displayName": "Gradle DSL Assistant",
   "icon": "icon.png",
   "description": "Context-aware Gradle DSL completions and Maven Central dependency search for Groovy and Kotlin build scripts",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "publisher": "houssam-ouatmani",
   "author": "Houssam OUATMANI",
   "license": "MIT",
@@ -36,6 +36,10 @@
     "onLanguage:gradle",
     "onLanguage:kotlin",
     "onLanguage:kotlin-script",
+    "onLanguage:toml",
+    "workspaceContains:**/*.gradle",
+    "workspaceContains:**/*.gradle.kts",
+    "workspaceContains:**/*.versions.toml",
     "onCommand:gradleDslAssistant.refreshModel",
     "onCommand:gradleDslAssistant.addDependency"
   ],
@@ -58,6 +62,11 @@
         "category": "Gradle DSL Assistant"
       },
       {
+        "command": "gradleDslAssistant.updateAllDependencies",
+        "title": "Update All Outdated Dependencies",
+        "category": "Gradle DSL Assistant"
+      },
+      {
         "command": "gradleDslAssistant.extractToVersionCatalog",
         "title": "Extract Dependency to Version Catalog",
         "category": "Gradle DSL Assistant"
@@ -67,6 +76,10 @@
       "commandPalette": [
         {
           "command": "gradleDslAssistant.updateDependencyVersion",
+          "when": "false"
+        },
+        {
+          "command": "gradleDslAssistant.updateAllDependencies",
           "when": "false"
         },
         {

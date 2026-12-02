@@ -5,6 +5,11 @@ import {
   searchMavenCentral,
 } from "./mavenCentral";
 import { isGradleBuildScript, detectScriptType } from "./gradleCompletions";
+import {
+  isVersionCatalogFile,
+  parseTomlUpdateTargets,
+} from "./versionCatalogIntel";
+import { analyzeSpringProjectContext } from "./springInitializr";
 
 export interface ParsedDependency {
   configuration: string;
@@ -136,7 +141,9 @@ export class GradleDependencyCodeLensProvider
     document: vscode.TextDocument,
     token: vscode.CancellationToken,
   ): Promise<vscode.CodeLens[]> {
-    if (!isGradleBuildScript(document.uri.fsPath)) {
+    const isBuildScript = isGradleBuildScript(document.uri.fsPath);
+    const isCatalog = isVersionCatalogFile(document.uri.fsPath);
+    if (!isBuildScript && !isCatalog) {
       return [];
     }
 
@@ -147,11 +154,43 @@ export class GradleDependencyCodeLensProvider
       return [];
     }
 
-    const scriptType = detectScriptType(document.uri.fsPath);
-    const parsedDeps = parseDeclaredDependencies(document.getText(), scriptType);
+    const text = document.getText();
+    const targets = isCatalog
+      ? parseTomlUpdateTargets(text)
+      : parseDeclaredDependencies(text, detectScriptType(document.uri.fsPath));
     const lenses: vscode.CodeLens[] = [];
+    const batchUpdates: { range: vscode.Range; newVersion: string }[] = [];
 
-    for (const dep of parsedDeps) {
+    // JetBrains-style non-invasive action lens on `dependencies {`
+    if (isBuildScript) {
+      const lines = text.split(/\r?\n/);
+      const depBlockLine = lines.findIndex((l) => /^\s*dependencies\s*\{/.test(l));
+      if (depBlockLine >= 0) {
+        const blockRange = new vscode.Range(
+          new vscode.Position(depBlockLine, 0),
+          new vscode.Position(depBlockLine, lines[depBlockLine].length),
+        );
+        const springCtx = analyzeSpringProjectContext(text);
+        if (springCtx.isSpringBoot) {
+          lenses.push(
+            new vscode.CodeLens(blockRange, {
+              title: "$(sparkle) Add Starter",
+              tooltip: "Add smart context-aware Spring Boot starters from start.spring.io",
+              command: "gradleDslAssistant.addSpringStarter",
+            }),
+          );
+        }
+        lenses.push(
+          new vscode.CodeLens(blockRange, {
+            title: "$(add) Add Dependency",
+            tooltip: "Search and add a dependency from Maven Central",
+            command: "gradleDslAssistant.addDependency",
+          }),
+        );
+      }
+    }
+
+    for (const dep of targets) {
       if (token.isCancellationRequested) {
         break;
       }
@@ -195,6 +234,8 @@ export class GradleDependencyCodeLensProvider
           new vscode.Position(dep.line, dep.versionEndIndex),
         );
 
+        batchUpdates.push({ range: versionRange, newVersion: latest });
+
         const lens = new vscode.CodeLens(lineRange, {
           title: `▲ ${latest} available (Update)`,
           tooltip: `Update ${dep.group}:${dep.artifact} from ${dep.version} to ${latest}`,
@@ -205,7 +246,38 @@ export class GradleDependencyCodeLensProvider
       }
     }
 
+    if (batchUpdates.length >= 2) {
+      const topRange = new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, 0));
+      lenses.unshift(
+        new vscode.CodeLens(topRange, {
+          title: `▲ Update all ${batchUpdates.length} outdated dependencies`,
+          tooltip: `Update all ${batchUpdates.length} outdated dependencies in this file`,
+          command: "gradleDslAssistant.updateAllDependencies",
+          arguments: [document.uri, batchUpdates],
+        }),
+      );
+    }
+
     return lenses;
+  }
+}
+
+export async function executeUpdateAllDependencies(
+  uri: vscode.Uri,
+  updates: { range: vscode.Range; newVersion: string }[],
+): Promise<void> {
+  if (!updates || updates.length === 0) {
+    return;
+  }
+  const edit = new vscode.WorkspaceEdit();
+  for (const u of updates) {
+    edit.replace(uri, u.range, u.newVersion);
+  }
+  const success = await vscode.workspace.applyEdit(edit);
+  if (success) {
+    vscode.window.showInformationMessage(
+      `Updated ${updates.length} dependencies to their latest versions.`,
+    );
   }
 }
 

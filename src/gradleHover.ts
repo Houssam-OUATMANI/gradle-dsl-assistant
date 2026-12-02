@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { GradleProjectModel } from "./gradleModel";
 import { isGradleBuildScript } from "./gradleCompletions";
 import { DslDoc, GRADLE_DSL_DOCS } from "./gradleDocs";
+import { getTomlHoverMarkdown, isVersionCatalogFile } from "./versionCatalogIntel";
 
 export class GradleHoverProvider implements vscode.HoverProvider {
   constructor(
@@ -20,6 +21,16 @@ export class GradleHoverProvider implements vscode.HoverProvider {
     position: vscode.Position,
     _token: vscode.CancellationToken,
   ): vscode.ProviderResult<vscode.Hover> {
+    if (isVersionCatalogFile(document.uri.fsPath)) {
+      const lineText = document.lineAt(position.line).text;
+      const mdText = getTomlHoverMarkdown(
+        lineText,
+        position.character,
+        document.getText(),
+      );
+      return mdText ? new vscode.Hover(new vscode.MarkdownString(mdText)) : undefined;
+    }
+
     if (!isGradleBuildScript(document.uri.fsPath)) {
       return undefined;
     }

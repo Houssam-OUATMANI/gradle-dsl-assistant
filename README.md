@@ -2,51 +2,41 @@
 
 ![Gradle DSL Assistant icon](icon.png)
 
-Gradle DSL Assistant adds context-aware completions, rich hover documentation, definition navigation, and live Maven Central dependency search to Groovy and Kotlin Gradle build scripts (`build.gradle` and `build.gradle.kts`).
+Gradle DSL Assistant adds context-aware completions, real-time DSL linting, dependency update CodeLens, automated refactorings, rich hover documentation, definition navigation, and high-relevance Maven Central search to Gradle Groovy (`build.gradle`, `settings.gradle`), Kotlin DSL (`build.gradle.kts`, `settings.gradle.kts`), and Version Catalog (`*.versions.toml`) files.
 
-It complements rather than replaces [Gradle for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-gradle) and existing language extensions by focusing specifically on project-aware DSL completion, version catalogs, and dependency intelligence without running a heavyweight Language Server.
+It complements rather than replaces [Gradle for Java](https://marketplace.visualstudio.com/items?itemName=vscjava.vscode-gradle) and existing language extensions by focusing 100% on Gradle DSL intelligence, version catalogs, and dependency management without running a heavyweight Language Server.
 
 **Repository:** [github.com/Houssam-OUATMANI/gradle-dsl-assistant](https://github.com/Houssam-OUATMANI/gradle-dsl-assistant)
 
 ## Features
 
-### 1. Dialect-Aware DSL Completions (Groovy & Kotlin DSL)
-- **Groovy DSL (`build.gradle`)**: Idiomatic single-quoted strings, unparenthesized dependency calls (`implementation '...'`), plugin ID declarations (`id '...'`), and dynamic task registrations.
-- **Kotlin DSL (`build.gradle.kts`)**: Strict double-quoted strings (`"..."`), parenthesized function calls (`implementation("...")`), specialized Kotlin plugin helpers (`kotlin("jvm")`, `kotlin("android")`, `kotlin("kapt")`, `kotlin("multiplatform")`), and typed task registrations.
-- Context-aware completions for all standard Gradle blocks: `plugins`, `repositories`, `dependencies`, `configurations`, `tasks`, `java`, `application`, `sourceSets`, `publishing`, `testing`, `toolchain`, `signing`, and `wrapper`.
-- Project-specific task names, dependency configurations, applied extension names, and task types discovered directly from the evaluated Gradle project model.
+### 1. Dialect- & File-Aware DSL Completions
+- **Groovy DSL (`build.gradle`) & Kotlin DSL (`build.gradle.kts`)**: Idiomatic single-quoted vs double-quoted strings, parenthesized calls, Kotlin plugin helpers (`kotlin("jvm")`, `kotlin("multiplatform")`), and typed task registrations.
+- **Dedicated `settings.gradle(.kts)` Context**: Root completions tailored to settings files (`rootProject`, `include`, `includeFlat`, `includeBuild`, `pluginManagement`, `dependencyResolutionManagement`, `buildCache`, `enableFeaturePreview`).
+- **Strict Dot Receivers & Chained Calls**: Context-accurate completions on `tasks.`, `tasks.named("test").`, `rootProject.`, `java.toolchain.`, `layout.buildDirectory.`, `publishing.publications.`, `configurations.<name>.`, `android.`, and `kotlin.`.
+- **Ecosystem Coverage**: Supports `plugins`, `repositories`, `dependencies`, `configurations`, `tasks`, `java`, `kotlin`, `android` (`defaultConfig`, `buildTypes`, `buildFeatures`), `application`, `sourceSets`, `publishing`, `testing`, `signing`, and `wrapper`.
 
-### 2. Maven Central Dependency & Version Intelligence
-- **Instant suggestions right after `implementation ''`**: As soon as quotes are opened, popular standard dependencies (Spring Boot, Guava, Jackson, SLF4J, Lombok, JUnit, Coroutines, etc.) and project-declared libraries are offered immediately.
-- **Live keyword search**: Type library names directly inside quotes (e.g. `implementation 'spring'` or `implementation("guava")`) to query Maven Central artifacts dynamically.
-- **Version autocompletion**: Type a second colon (e.g. `implementation 'org.slf4j:slf4j-api:'` or `implementation("com.google.guava:guava:")`) to fetch and autocomplete available versions directly from Maven Central.
-- Background asynchronous search with non-blocking caching and debounce.
+### 2. High-Relevance Maven Central Search & Version Intelligence
+- **Popularity Re-Ranking & Dev Aliases**: Ranks artifacts by published version volume (`versionCount`), canonical groups, and packaging, with built-in developer aliases (`postgres`, `mysql`, `sqlite`, `jjwt`, `spring-web`, `lombok`, `junit5`, etc.).
+- **Instant Suggestions & Version Completion**: Suggests popular libraries inside quotes and fetches available versions on `group:artifact:`.
+- **Interactive Command**: Run **Gradle DSL Assistant: Add Dependency from Maven Central...** from the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`).
 
-### 3. Rich Hover Documentation (IntelliSense)
-- **Gradle DSL documentation**: Hover over blocks (`plugins`, `dependencies`, `repositories`, `tasks`, `java`, `toolchain`) and methods (`implementation`, `api`, `runtimeOnly`, `testImplementation`) to see formatted signatures in both Groovy and Kotlin DSL, explanations, and direct links to the official Gradle User Manual.
-- **Project Tasks**: Hover over task names to view their runtime type, class inheritance chain (e.g. `Jar` → `AbstractArchiveTask` → `DefaultTask`), and owning project path.
-- **Version Catalogs**: Hover over catalog accessors (`libs.spring.boot.starter`) to inspect the catalog name, alias, and the exact TOML declaration.
+### 3. Dependency Update CodeLens (Build Scripts & TOML)
+- Automatically checks declared dependencies against Maven Central in `build.gradle`, `build.gradle.kts`, and `*.versions.toml`.
+- Displays `▲ <version> available (Update)` above outdated dependencies and `▲ Update all N outdated dependencies` at the top of the file when multiple updates are available.
 
-### 4. Interactive "Add Dependency" Command
-- Press `Ctrl+Shift+P` (or `Cmd+Shift+P`) and run **Gradle DSL Assistant: Add Dependency from Maven Central...**.
-- Search any library or keyword with live Maven Central suggestions.
-- Pick a configuration (`implementation`, `api`, `testImplementation`, etc.) and automatically insert the properly formatted dependency into your active build script.
+### 4. Real-Time DSL Diagnostics & Automated Refactorings
+- **Kotlin DSL Guards**: Flags invalid multi-character single-quoted strings (`'...'`) and missing parentheses (`implementation "..."`) with one-click Quick Fixes.
+- **Deprecated Configurations**: Flags `compile`, `testCompile`, and `runtime` with automatic migration to `implementation`, `testImplementation`, and `runtimeOnly`.
+- **Version Catalog Refactorings**: Extract any dependency coordinate to `gradle/libs.versions.toml` either inline or with a `[versions]` + `version.ref` entry, or convert dependency lines between Groovy and Kotlin DSL.
 
-### 5. Instant Local Version Catalogs (`libs.versions.toml`)
-- Local version catalogs (`gradle/*.versions.toml`) are parsed directly from disk on open and edit.
-- Zero-wait `libs.xxx` accessors autocompletion, hover, and definition navigation without waiting for Gradle initialization.
+### 5. Full Version Catalog (`*.versions.toml`) Intelligence
+- Instant hot-reloading of `gradle/*.versions.toml` for `libs.xxx` completions, hover, and `F12` Go-to-Definition.
+- Inside `*.versions.toml`: Maven Central completion on `module = "..."`, `version.ref` completion/hover/`F12` navigation to `[versions]`, CodeLens update hints, and unresolved `version.ref` diagnostics.
 
-### 6. Interactive Status Bar Indicator
-- Real-time status in VS Code's status bar: syncing progress (`$(sync~spin)`), loaded projects count (`$(check)`), Maven queries, or workspace trust alerts.
-- Click the status bar item to trigger an immediate model refresh.
-
-### 7. Definition Navigation ("Go to Definition")
-- **Version Catalog navigation**: Press `F12` or `Ctrl+Click` on any version catalog accessor (e.g. `libs.spring.boot.starter` or `libs.plugins.kotlin.jvm`) to open `gradle/libs.versions.toml` directly at the exact line of declaration.
-- **Subproject navigation**: Press `F12` on `project(':subproject')` to jump straight to the subproject's `build.gradle` or `build.gradle.kts`.
-
-## Requirements and Safety
-
-The project model is refreshed safely using `help` with an init-script through the Gradle Wrapper (or Gradle on `PATH`). Because Gradle evaluates build scripts during configuration, model discovery runs only in trusted workspaces. Disable `gradleDslAssistant.autoSync` to opt out.
+### 6. Rich Hover Documentation & Status Bar
+- Hover tooltips with dual Groovy/Kotlin signatures and official Gradle User Manual links.
+- Interactive status bar item showing sync status, loaded projects count, and Maven Central lookup activity.
 
 ## Development
 
@@ -56,4 +46,4 @@ npm test
 npm run package
 ```
 
-The packaged VS Code extension is written to `gradle-dsl-assistant-0.4.0.vsix`.
+The packaged VS Code extension is written to `gradle-dsl-assistant-1.0.0.vsix`.

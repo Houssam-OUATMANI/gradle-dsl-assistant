@@ -25,8 +25,14 @@ import { loadLocalVersionCatalogs } from "./versionCatalogParser";
 import { executeAddDependencyCommand } from "./addDependencyCommand";
 import {
   GradleDependencyCodeLensProvider,
+  executeUpdateAllDependencies,
   executeUpdateDependencyVersion,
 } from "./dependencyUpdateCodeLens";
+import {
+  getTomlCompletions,
+  isVersionCatalogFile,
+  parseTomlDependencyQuery,
+} from "./versionCatalogIntel";
 import { GradleDiagnosticsManager } from "./gradleDiagnostics";
 import {
   GradleCodeActionProvider,
@@ -56,24 +62,85 @@ export function activate(context: vscode.ExtensionContext): void {
     statusBar.setUntrusted();
   }
 
-  const languageFilters = [
+  const languageFilters: vscode.DocumentFilter[] = [
     { scheme: "file", language: "groovy" },
     { scheme: "file", language: "gradle" },
     { scheme: "file", language: "kotlin" },
     { scheme: "file", language: "kotlin-script" },
+    { scheme: "file", pattern: "**/*.gradle" },
+    { scheme: "file", pattern: "**/*.gradle.kts" },
+    { scheme: "file", pattern: "**/*.versions.toml" },
   ];
 
   const completionProvider = vscode.languages.registerCompletionItemProvider(
     languageFilters,
     {
       async provideCompletionItems(document, position, token) {
-        if (!isGradleBuildScript(document.uri.fsPath)) {
+        const isCatalog = isVersionCatalogFile(document.uri.fsPath);
+        if (!isGradleBuildScript(document.uri.fsPath) && !isCatalog) {
           return [];
         }
 
         const textBeforeCursor = document.getText(
           new vscode.Range(new vscode.Position(0, 0), position),
         );
+
+        if (isCatalog) {
+          const tomlQuery = parseTomlDependencyQuery(textBeforeCursor);
+          let tomlArtifacts = tomlQuery
+            ? getCachedMavenSuggestions(
+                tomlQuery,
+                vscode.workspace
+                  .getConfiguration("gradleDslAssistant", document.uri)
+                  .get("mavenSearchLimit", 30),
+              )
+            : [];
+          if (
+            tomlQuery &&
+            tomlArtifacts.length === 0 &&
+            vscode.workspace
+              .getConfiguration("gradleDslAssistant", document.uri)
+              .get("mavenSearch", true) &&
+            (Boolean(tomlQuery.groupPrefix) ||
+              Boolean(tomlQuery.keyword && tomlQuery.keyword.trim().length >= 2))
+          ) {
+            try {
+              tomlArtifacts = await searchMavenCentral(
+                tomlQuery,
+                vscode.workspace
+                  .getConfiguration("gradleDslAssistant", document.uri)
+                  .get("mavenSearchLimit", 30),
+              );
+            } catch {
+              // Ignore fetch errors in TOML completion
+            }
+          }
+          const currentLine = textBeforeCursor.slice(
+            textBeforeCursor.lastIndexOf("\n") + 1,
+          );
+          const quoteStart = currentLine.lastIndexOf('"') + 1;
+          const sqStart = currentLine.lastIndexOf("'") + 1;
+          const startCharacter = Math.max(quoteStart, sqStart);
+          const range = new vscode.Range(
+            position.line,
+            startCharacter,
+            position.line,
+            position.character,
+          );
+          return getTomlCompletions(
+            textBeforeCursor,
+            document.getText(),
+            tomlArtifacts,
+          ).map((c) => {
+            const item = new vscode.CompletionItem(c.label, completionKind(c.kind));
+            item.detail = c.detail;
+            if (c.filterText) item.filterText = c.filterText;
+            item.insertText = c.insertText;
+            item.range = range;
+            item.sortText = c.sortText;
+            return item;
+          });
+        }
         const projectRoot = getProjectRoot(document.uri);
         const project = projectRoot
           ? getProjectModel(projectRoot, path.dirname(document.uri.fsPath))
@@ -205,7 +272,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const codeLensProvider = new GradleDependencyCodeLensProvider();
 
   const runLint = (doc: vscode.TextDocument): void => {
-    if (!isGradleBuildScript(doc.uri.fsPath)) {
+    if (!isGradleBuildScript(doc.uri.fsPath) && !isVersionCatalogFile(doc.uri.fsPath)) {
       return;
     }
     const enabled = vscode.workspace
@@ -368,6 +435,16 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
+  const updateAllDependenciesCommand = vscode.commands.registerCommand(
+    "gradleDslAssistant.updateAllDependencies",
+    async (
+      uri: vscode.Uri,
+      updates: { range: vscode.Range; newVersion: string }[],
+    ) => {
+      await executeUpdateAllDependencies(uri, updates);
+    },
+  );
+
   const extractCatalogCommand = vscode.commands.registerCommand(
     "gradleDslAssistant.extractToVersionCatalog",
     async (
@@ -378,6 +455,7 @@ export function activate(context: vscode.ExtensionContext): void {
       version: string,
       tomlAlias: string,
       catalogAccessor: string,
+      useVersionRef?: boolean,
     ) => {
       await executeExtractToVersionCatalog(
         buildDocUri,
@@ -387,6 +465,7 @@ export function activate(context: vscode.ExtensionContext): void {
         version,
         tomlAlias,
         catalogAccessor,
+        useVersionRef,
       );
     },
   );
@@ -401,6 +480,7 @@ export function activate(context: vscode.ExtensionContext): void {
     refreshCommand,
     addDependencyCommand,
     updateDependencyCommand,
+    updateAllDependenciesCommand,
     extractCatalogCommand,
     configurationListener,
     buildFileWatcher,

@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { isGradleBuildScript, detectScriptType } from "./gradleCompletions";
 import { GradleVersionCatalog } from "./gradleModel";
+import { isVersionCatalogFile, lintVersionCatalog } from "./versionCatalogIntel";
 
 export const DIAGNOSTIC_SOURCE = "Gradle DSL Assistant";
 
@@ -277,17 +278,20 @@ export class GradleDiagnosticsManager {
     document: vscode.TextDocument,
     versionCatalogs?: GradleVersionCatalog[],
   ): void {
-    if (!isGradleBuildScript(document.uri.fsPath)) {
+    let problems: LintProblem[];
+    if (isVersionCatalogFile(document.uri.fsPath)) {
+      problems = lintVersionCatalog(document.getText());
+    } else if (isGradleBuildScript(document.uri.fsPath)) {
+      const scriptType = detectScriptType(document.uri.fsPath);
+      problems = lintGradleDocument(
+        document.getText(),
+        scriptType,
+        versionCatalogs,
+      );
+    } else {
       this.diagnosticCollection.delete(document.uri);
       return;
     }
-
-    const scriptType = detectScriptType(document.uri.fsPath);
-    const problems = lintGradleDocument(
-      document.getText(),
-      scriptType,
-      versionCatalogs,
-    );
 
     const diagnostics: vscode.Diagnostic[] = problems.map((problem) => {
       const range = new vscode.Range(

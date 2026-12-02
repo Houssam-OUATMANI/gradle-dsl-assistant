@@ -126,7 +126,7 @@ export class GradleCodeActionProvider implements vscode.CodeActionProvider {
           coordIndex + coordinate.length + 1, // include quote
         );
 
-        // 2.a Extract to libs.versions.toml
+        // 2.a Extract to libs.versions.toml (inline version)
         const tomlAlias = computeTomlAlias(artifact, group);
         const catalogAccessor = tomlAlias.replace(/[-_.]+/g, ".");
         const extractAction = new vscode.CodeAction(
@@ -145,9 +145,32 @@ export class GradleCodeActionProvider implements vscode.CodeActionProvider {
             version,
             tomlAlias,
             catalogAccessor,
+            false,
           ],
         };
         actions.push(extractAction);
+
+        // 2.a-bis Extract with [versions] + version.ref
+        const extractWithRefAction = new vscode.CodeAction(
+          `Extract to Version Catalog with [versions] ref (libs.${catalogAccessor})`,
+          vscode.CodeActionKind.RefactorExtract,
+        );
+
+        extractWithRefAction.command = {
+          title: "Extract to Version Catalog with [versions] ref",
+          command: "gradleDslAssistant.extractToVersionCatalog",
+          arguments: [
+            document.uri,
+            coordRange,
+            group,
+            artifact,
+            version,
+            tomlAlias,
+            catalogAccessor,
+            true,
+          ],
+        };
+        actions.push(extractWithRefAction);
 
         // 2.b Syntax Conversion (Groovy <-> Kotlin)
         const scriptType = detectScriptType(document.uri.fsPath);
@@ -212,6 +235,7 @@ export async function executeExtractToVersionCatalog(
   version: string,
   tomlAlias: string,
   catalogAccessor: string,
+  useVersionRef = false,
 ): Promise<void> {
   const workspaceFolder = vscode.workspace.getWorkspaceFolder(buildDocUri);
   const gradleRoot = workspaceFolder
@@ -259,15 +283,35 @@ export async function executeExtractToVersionCatalog(
   }
 
   if (shouldInsertEntry) {
-    const tomlEntry = `${finalAlias} = { module = "${moduleCoord}", version = "${version}" }`;
-    let updatedToml = "";
-    if (existingToml.includes("[libraries]")) {
-      updatedToml = existingToml.replace(
+    let updatedToml = existingToml;
+    let tomlEntry: string;
+
+    if (useVersionRef) {
+      const verKey = finalAlias;
+      const verPattern = new RegExp(`^\\s*${verKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*=`, "m");
+      if (!verPattern.test(updatedToml)) {
+        const verLine = `${verKey} = "${version}"`;
+        if (updatedToml.includes("[versions]")) {
+          updatedToml = updatedToml.replace(
+            /(\[versions\][^\r\n]*)/,
+            `$1\n${verLine}`,
+          );
+        } else {
+          updatedToml = `[versions]\n${verLine}\n\n${updatedToml.trim()}\n`;
+        }
+      }
+      tomlEntry = `${finalAlias} = { module = "${moduleCoord}", version.ref = "${verKey}" }`;
+    } else {
+      tomlEntry = `${finalAlias} = { module = "${moduleCoord}", version = "${version}" }`;
+    }
+
+    if (updatedToml.includes("[libraries]")) {
+      updatedToml = updatedToml.replace(
         /(\[libraries\][^\r\n]*)/,
         `$1\n${tomlEntry}`,
       );
     } else {
-      updatedToml = `${existingToml.trim()}\n\n[libraries]\n${tomlEntry}\n`;
+      updatedToml = `${updatedToml.trim()}\n\n[libraries]\n${tomlEntry}\n`;
     }
 
     await vscode.workspace.fs.writeFile(

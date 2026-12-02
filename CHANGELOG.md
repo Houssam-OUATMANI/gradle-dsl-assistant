@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.0.0] - 2026-12-02
+
+### Added
+- **Full Version Catalog (`*.versions.toml`) Editor Intelligence**:
+  - **Dependency Update CodeLens in TOML**: Detects outdated versions on both inline `version = "..."` entries in `[libraries]` and shared `[versions]` entries referenced via `version.ref`.
+  - **Live Maven Central Completion in TOML**: Type `module = "..."` inside `[libraries]` to search Maven Central artifacts directly.
+  - **`version.ref` IntelliSense**: Autocompletes keys from `[versions]`, shows resolved versions on hover, supports `F12` Go-to-Definition to jump directly to `[versions]`, and flags unresolved `version.ref` keys with closest-match suggestions.
+- **Batch Dependency Updates**:
+  - Added a top-of-file CodeLens (`▲ Update all N outdated dependencies`) whenever 2 or more outdated dependencies are detected in a build script or version catalog.
+- **`[versions]` Ref Extraction Refactoring**:
+  - Added Code Action **"Extract to Version Catalog with `[versions]` ref"** alongside inline extraction, generating clean `[versions]` + `version.ref` entries in `gradle/libs.versions.toml`.
+- **Universal Activation & Third-Party Independence**:
+  - Added `workspaceContains:**/*.gradle`, `workspaceContains:**/*.gradle.kts`, `workspaceContains:**/*.versions.toml`, and file-pattern document selectors so completions, hover, CodeLens, and diagnostics work even without third-party Kotlin or TOML extensions installed.
+- **GitHub Actions CI & Deterministic Unit Tests**:
+  - Added `.github/workflows/ci.yml` and mocked Maven HTTP responses in unit tests for fast, offline-safe CI runs.
+
+---
+
 ## [0.5.0] - 2026-11-27
 
 ### Added
